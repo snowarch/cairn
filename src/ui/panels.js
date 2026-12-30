@@ -14,7 +14,7 @@ const Drawer = ({ title, side = 'right', width = 420, children }) => html`<div c
 /* ---- builds ---- */
 export async function openBuild(params, method = 'import') {
   const build = await change(() => call(method, params))
-  if (build) { set({ builds: await call('builds'), panel: null, target: null, look: null }); if (['market', 'codex', 'session'].includes(state.page) || state.page === 'start') go('character') }
+  if (build) { set({ builds: await call('builds'), panel: null, target: null, look: null, crowd: null }); if (['market', 'compendium', 'session'].includes(state.page) || state.page === 'start') go('character') }
 }
 
 export function ImportBox({ into }) {

@@ -6,7 +6,7 @@ import { Sprite, Changes } from './tree.js'
 import { t } from '../i18n.js'
 
 let index
-// One list for the codex and the global search: { kind, name, sub, text, … }
+// One list for the compendium and the global search: { kind, name, sub, text, … }
 export const entries = () => index ??= (async () => {
   const [library, tree, words, art] = await Promise.all([call('library'), treeData(), call('keywords'), call('art')])
   const plain = s => String(s ?? '').replace(/\[(?:[^\]|]*\|)?([^\]]*)\]/g, '$1')
@@ -35,7 +35,7 @@ export function find(list, query, kinds) {
 export const EntryArt = ({ entry: e, size = 34 }) => e.gem ? html`<${GemArt} id=${e.gem.id} size=${size} />` : e.item ? html`<span class="cell" style=${{ width: `${size + 6}px`, height: `${size + 6}px` }}><${ItemArt} item=${e.item} /></span>` : e.node ? html`<${Sprite} node=${e.node} size=${size} />` : html`<span style=${{ width: `${size}px` }} />`
 
 const KINDS = [['gem', 'gems'], ['support', 'supportGems'], ['unique', 'uniques'], ['passive', 'passives'], ['keyword', 'keywords']]
-export function Codex() {
+export function Compendium() {
   const { entry } = useStore()
   const all = useLoad(entries, [])
   const [kind, setKind] = useState(entry?.kind ?? 'gem')
@@ -46,7 +46,7 @@ export function Codex() {
   if (all.error) return html`<div class="page"><${Failure} error=${all.error} /></div>`
   if (!all.data) return html`<div class="page"><${Busy} /></div>`
   const chosen = entry && entry.kind === kind ? entry : found[0]
-  return html`<div class="page split codex">
+  return html`<div class="page split compendium">
     <div>
       <div class="toolbar"><${Tabs} value=${kind} options=${KINDS.map(([k, label]) => [k, t(label)])} onChange=${k => { setKind(k); set({ entry: null }) }} />
         <input type="search" placeholder=${t('search')} value=${query} onInput=${e => { setQuery(e.target.value); set({ entry: null }) }} autofocus style="flex:1" /><span class="dim">${found.length}</span></div>
@@ -85,7 +85,7 @@ export function Search() {
   const [at, setAt] = useState(0)
   const found = useMemo(() => all.data && (query.trim() || pick) ? find(all.data, query, pick?.kinds).slice(0, 40) : [], [all.data, query])
   const close = () => set({ panel: null, pick: null })
-  const choose = e => { if (!e) return; close(); if (pick) pick.onPick(e.gem ?? e.item ?? e); else go('codex', { entry: e }) }
+  const choose = e => { if (!e) return; close(); if (pick) pick.onPick(e.gem ?? e.item ?? e); else go('compendium', { entry: e }) }
   return html`<div class="veil" onClick=${close}><div class="palette" onClick=${e => e.stopPropagation()}>
     <input type="text" placeholder=${pick ? t('addSkill') : t('search')} value=${query} ref=${el => el && !el.dataset.f && (el.dataset.f = 1, el.focus())} onInput=${e => { setQuery(e.target.value); setAt(0) }}
       onKeyDown=${e => { if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(at + 1, found.length - 1)) } else if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(0, at - 1)) } else if (e.key === 'Enter') choose(found[at]) }} />

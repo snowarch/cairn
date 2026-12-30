@@ -146,7 +146,7 @@ export function Upgrades() {
 }
 
 /* ---- the plan ---- */
-function Plan({ look, stale, onPick, open, left }) {
+export function Plan({ look, stale, onPick, open, left, name }) {
   const { plan } = look
   if (!plan) return html`<section class="plan"><${Busy} text=${t('planning')} /></section>`
   const { verdict: v } = plan
@@ -157,7 +157,7 @@ function Plan({ look, stale, onPick, open, left }) {
   }
   const apply = () => change(async () => { const next = await call('adopt', { xml: plan.xml, parts: ['items', 'skills', 'tree'] }); return next }).then(() => set({ look: { ...state.look, applied: state.build.revision } }))
   return html`<section class="plan ${(stale && !applied) || look.planning ? 'stale' : ''}">
-    <header><h2>${t('plan')}</h2>
+    <header><h2>${name ?? t('plan')}</h2>
       <p class="sum"><b class=${tone(v.dmgPct ?? 0)}>${pct(v.dmgPct ?? 0, 0)}</b> ${t('damage').toLowerCase()} <b class=${tone(v.ehpPct ?? 0)}>${pct(v.ehpPct ?? 0, 0)}</b> ${t('life').toLowerCase()} <${Price} value=${plan.spent} /><${Breaks} verdict=${v} /></p>
       <button class="button" onClick=${copy}>${t('copyList')}</button>
       ${applied ? html`<span class="up">${t('inPlace')}</span>` : html`<button class="button primary" disabled=${stale} onClick=${apply}>${t('tryAll')}</button>`}</header>
@@ -167,30 +167,31 @@ function Plan({ look, stale, onPick, open, left }) {
 }
 
 /* ---- one improvement ---- */
-const Art = ({ idea: o }) => {
+export const Art = ({ idea: o }) => {
   const tree = useLoad(() => o.node ? treeData(state.build.snapshot.tree.version) : null, [o.node])
   if (o.kind === 'item') return html`<span class="cell"><${ItemArt} item=${o} /></span>`
   if (o.kind === 'unique') return html`<span class="cell"><${ItemArt} item=${{ rarity: 'UNIQUE', title: o.name, base: o.base }} /></span>`
-  if (o.kind === 'support' || o.kind === 'gemquality') return html`<${GemArt} id=${o.id} />`
+  if (o.kind === 'support' || o.kind === 'gemquality' || o.kind === 'skill') return html`<${GemArt} id=${o.id} />`
   if (o.node) return tree.data?.nodes[o.node] ? html`<${Sprite} node=${{ ...tree.data.nodes[o.node], id: o.node }} size=${40} />` : html`<span class="cell" />`
   return html`<span class="cell"><img class="art" src=${artUrl(o.buy?.[0]?.art)} alt="" /></span>`
 }
 const names = { Fire: 'Fire', Cold: 'Cold', Lightning: 'Lightning', Chaos: 'Chaos', Spirit: 'Spirit', Str: 'Str', Dex: 'Dex', Int: 'Int' }
-const COLOR = { item: 'rare', unique: 'unique', support: 'gem', gemquality: 'gem', anoint: 'rare', passives: 'rare', rune: 'currency', quality: 'currency' }
+export const COLOR = { item: 'rare', unique: 'unique', support: 'gem', gemquality: 'gem', skill: 'gem', anoint: 'rare', passives: 'rare', rune: 'currency', quality: 'currency' }
 function where(o) {
-  if (o.kind === 'item' || o.kind === 'unique') { const worn = state.look?.worn[o.slot]; return `${slotName(o.slot)}${worn ? ` · ${t('replaces')} ${worn}` : ''}` }
+  if (o.kind === 'item' || o.kind === 'unique') { const now = state.build.snapshot.items.find(i => i.slot === o.slot)?.item, worn = state.page === 'upgrades' ? state.look?.worn[o.slot] : now?.title ?? now?.name; return `${slotName(o.slot)}${worn ? ` · ${t('replaces')} ${worn}` : ''}` }
   if (o.kind === 'passives') return `${o.add.length} ${t(o.add.length === 1 ? 'point' : 'points')}${o.remove.length ? ` · ${t('givingUp')} ${o.remove.length} ${t('thatGiveLess')}` : ''}`
+  if (o.kind === 'skill') return `${t('level')} ${o.level}`
   if (o.kind === 'support') return `${o.of}${o.old ? ` · ${t('replaces')} ${o.old}` : ''}`
   if (o.kind === 'anoint') return `${t('anointOf')} ${o.of}`
   if (o.kind === 'rune') return `${o.of}${o.old ? ` · ${t('replaces')} ${o.old}` : ''}`
   if (o.kind === 'quality') return `${o.of} · ${o.from}% → ${o.to}%`
   return `${o.from}% → ${o.to}%`
 }
-const title = o => o.kind === 'quality' ? `${t('quality')} · ${slotName(o.slot)}` : o.kind === 'gemquality' ? `${t('quality')} · ${o.name}` : o.name
+export const title = o => o.kind === 'quality' ? `${t('quality')} · ${slotName(o.slot)}` : o.kind === 'gemquality' ? `${t('quality')} · ${o.name}` : o.name
 const SIDE = { EnergyShield: 'es', Mana: 'mana', ManaRegenRecovery: 'manaRegen' }
 export const Breaks = ({ verdict, turn, bring }) => html`${(verdict.sides ?? []).map(b => html`<small class="chip">${t(SIDE[b.what])} ${pct(b.pct, 0)}</small>`)}${(verdict.breaks ?? []).map(b => html`<small class="chip down">${b.what === 'Move' ? t('move') : names[b.what]} ${b.missing ? `−${n(b.missing)}` : `${n(b.from)} → ${n(b.to)}`}</small>`)}${bring?.length > 0 && html`<small class="chip">${t('sameRunes')}</small>`}${turn && html`<small class="chip">${turn.count} ${t('passives').toLowerCase()} ${turn.from} → ${turn.to}</small>`}`
 
-function Row({ idea: o, on, number, onClick }) {
+export function Row({ idea: o, on, number, onClick }) {
   return html`<button class="offer ${on ? 'on' : ''} ${number ? 'numbered' : ''}" onClick=${onClick}>
     ${number && html`<i>${number}</i>`}<${Art} idea=${o} />
     <span class="what"><b style=${{ color: `var(--${o.kind === 'item' ? o.rarity.toLowerCase() : COLOR[o.kind]})` }}>${title(o)}</b><small>${where(o)}</small>
@@ -202,7 +203,7 @@ function Row({ idea: o, on, number, onClick }) {
   </button>`
 }
 
-function Detail({ idea: o }) {
+export function Detail({ idea: o }) {
   const { verdict, buy, mods, ...bare } = o
   const { data, error } = useLoad(() => engine('detail', { change: bare }), [])
   const tree = useLoad(() => o.node ? treeData(state.build.snapshot.tree.version) : null, [])

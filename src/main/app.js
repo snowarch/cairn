@@ -8,6 +8,7 @@ import * as data from './data.js'
 import * as market from './market.js'
 import * as trade from './trade.js'
 import { openSite } from './site.js'
+import { fold, page, sortOut } from './crowd.js'
 import * as improve from './improve.js'
 import * as builds from './builds.js'
 import * as game from './game.js'
@@ -299,6 +300,65 @@ export function createApp(emit = () => {}) {
       return all
     },
     // The best of all of it together for what there is to spend.
+    // What the others of this class and skill use, tried on this character one by one.
+    async crowdPage({ skill }) { return page(await league(), build.snapshot.ascendancy ?? build.snapshot.class, skill) },
+    async follow({ crowd, skill }, progress) {
+      const { snapshot: s } = build
+      const { damage, defence } = goal()
+      const shop = await improve.prices(await league())
+      const seen = sortOut(crowd, skill)
+      const group = s.groups.find(g => g.main)
+      const inGroup = new Map((group?.gems ?? []).map(g => [fold(g.name), g.id])), gems = new Map(s.groups.flatMap(g => [...g.skills.map(name => [fold(name), g.gems[0]?.id]), ...g.gems.map(x => [fold(x.name), x.id])]))
+      const worn = new Set(s.items.filter(i => i.item).map(i => fold(i.item.title ?? i.item.name)))
+      const anointed = new Set(s.items.flatMap(i => i.item?.mods ?? []).map(m => m.text.match(/^Allocates (.+)$/)?.[1]).filter(Boolean).map(fold))
+      const { nodes } = await data.tree(s.tree.version)
+      const byName = Map.groupBy(Object.entries(nodes).map(([id, n]) => ({ ...n, id: +id })).filter(n => n.type === 'keystone' || n.type === 'notable' || n.asc), n => fold(n.name ?? ''))
+      const taken = new Set(s.tree.nodes)
+      const score = v => (v.dmgPct ?? 0) * damage + (v.ehpPct ?? 0) * defence
+      const sections = {
+        uniques: seen.uniques.map(r => ({ ...r, kind: 'unique', have: worn.has(fold(r.name)) })),
+        supports: [...seen.supports, ...(group?.gems ?? []).filter(g => g.support && !seen.supports.some(r => fold(r.name) === fold(g.name))).map(g => ({ name: g.name, share: seen.share[fold(g.name)] ?? 0 }))].map(r => ({ ...r, kind: 'support', have: inGroup.has(fold(r.name)), id: inGroup.get(fold(r.name)) })),
+        passives: seen.passives.flatMap(r => { const found = byName.get(fold(r.name)); return found ? [{ ...r, kind: 'passives', node: found[0].id, ascendancy: found[0].asc, have: found.some(n => taken.has(n.id)) }] : [] }),
+        anoints: seen.anoints.map(r => ({ ...r, kind: 'anoint', have: anointed.has(fold(r.name)) || byName.get(fold(r.name))?.some(n => taken.has(n.id)) })),
+        spirit: seen.spirit.map(r => ({ ...r, kind: 'skill', have: gems.has(fold(r.name)), id: gems.get(fold(r.name)) })),
+        skills: seen.skills.map(r => ({ ...r, kind: 'skill', have: gems.has(fold(r.name)), id: gems.get(fold(r.name)) })),
+        weapons: seen.weapons,
+      }
+      progress?.({ total: seen.total, sections })
+      const fill = (key, list) => {
+        const best = new Map()
+        for (const c of list) { const k = fold(c.name); if (!best.has(k) || score(c.verdict) > score(best.get(k).verdict)) best.set(k, c) }
+        sections[key] = sections[key].map(r => { const c = !r.have && best.get(fold(r.name)); return c ? { ...r, ...c, ...(shop.of(c) ?? { cost: null, buy: [] }), name: r.name } : r })
+        progress?.({ total: seen.total, sections })
+      }
+      const wanted = key => sections[key].filter(r => !r.have).map(r => fold(r.name))
+      const ask = async (key, kind, extra) => { const want = wanted(key); if (want.length) fill(key, (await measure('ideas', { kind, names: shop.names, want, damage, defence, ...extra })).list) }
+      await ask('supports', 'support', { group: group?.index })
+      await ask('uniques', 'unique')
+      await ask('anoints', 'anoint')
+      await ask('spirit', 'skill')
+      await ask('skills', 'skill')
+      // The rest are given by a piece of gear, which is in its own list.
+      for (const key of ['spirit', 'skills']) sections[key] = sections[key].filter(r => r.have || r.verdict)
+      const far = sections.passives.filter(r => !r.have)
+      if (far.length) {
+        fill('passives', (await measure('ideas', { kind: 'passives', names: [], only: far.filter(r => !r.ascendancy).map(r => r.node), damage, defence })).list)
+        // Too far, or of the ascendancy: what it gives, with the points it takes.
+        for (const r of sections.passives.filter(r => !r.have && !r.verdict)) {
+          const info = await measure('node', { id: r.node }).catch(() => null)
+          if (info?.verdict) Object.assign(r, { verdict: info.own ?? info.verdict, points: info.path.length })
+        }
+      }
+      // What more than half of them have and this character does not, put on at once: some only pay together. Two pieces
+      // for the same place are not worn at once, and the more used goes first.
+      const places = new Set()
+      const core = ['uniques', 'spirit', 'supports', 'anoints'].flatMap(key => sections[key]).filter(r => !r.have && r.verdict && r.share >= 50)
+        .filter(r => { const place = r.slot ?? (r.kind === 'support' ? `${r.group} ${r.position}` : r.name); return !places.has(place) && places.add(place) })
+      const together = core.length > 1 ? await measure('together', { list: core.map(bare) }) : null
+      const found = { total: seen.total, sections, core: together && { ...together, list: together.done.map(i => core[i]) } }
+      progress?.(found)
+      return found
+    },
     async combine({ list, budget, loose = false }, progress) {
       const { damage, defence } = goal()
       const worth = c => (c.verdict.dmgPct ?? 0) * damage + (c.verdict.ehpPct ?? 0) * defence

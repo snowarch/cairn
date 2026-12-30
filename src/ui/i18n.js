@@ -2,7 +2,7 @@
 const words = {
   // navigation
   character: ['Character', 'Personaje'], tree: ['Passives', 'Pasivas'], skills: ['Skills', 'Habilidades'], upgrades: ['Upgrades', 'Mejoras'],
-  compare: ['Compare', 'Comparar'], market: ['Market', 'Mercado'], codex: ['Codex', 'Códice'], session: ['Session', 'Sesión'],
+  compare: ['Compare', 'Comparar'], market: ['Market', 'Mercado'], compendium: ['Compendium', 'Compendio'], session: ['Session', 'Sesión'],
   search: ['Search', 'Buscar'], price: ['Price an item', 'Preciar ítem'], settings: ['Settings', 'Ajustes'], builds: ['Builds', 'Builds'],
   // rail
   damage: ['Damage', 'Daño'], perHit: ['per hit', 'por golpe'], perSecond: ['per second', 'por segundo'], defence: ['Defence', 'Defensa'], ehp: ['Effective life', 'Vida efectiva'],
@@ -22,6 +22,11 @@ const words = {
   // skills
   supports: ['Supports', 'Supports'], main: ['Main', 'Principal'], add: ['Add', 'Agregar'], replace: ['Replace', 'Reemplazar'], turnOff: ['Turn off', 'Apagar'], turnOn: ['Turn on', 'Encender'], addSkill: ['Add a skill', 'Agregar habilidad'], lineage: ['Lineage', 'Linaje'], measured: ['Measured on this build', 'Medido en tu build'],
   programsMenu: ['Programs menu', 'Menú de programas'],
+  // crowd
+  characters: ['characters', 'personajes'], filterThere: ['filter in its window and this follows', 'filtrá en su ventana y esto se actualiza'],
+  othersLike: ['Who plays the same', 'Los que juegan lo mismo'], oneBuild: ['One build', 'Una build'], seeOthers: ['See what they use', 'Ver qué usan'], readingPage: ['Reading poe.ninja', 'Leyendo poe.ninja'],
+  supportsOf: ['Supports of', 'Supports de'], spiritSkills: ['Spirit skills', 'Habilidades de espíritu'], otherSkills: ['Other skills', 'Otras habilidades'], inHand: ['Weapons', 'Armas'],
+  youHave: ['you have it', 'lo tenés'], noEffect: ['no measured effect', 'sin efecto medido'], core: ['What most of them use', 'Lo que usa la mayoría'], path: ['Your way there', 'Tu camino'],
   // upgrades
   leftOut: ['Left out for what it breaks', 'Quedó afuera por lo que rompe'],
   overspent: ['Spirit', 'Espíritu'], whichIsOff: ['Which one is off in the game?', '¿Cuál tenés apagada en el juego?'],
@@ -41,7 +46,7 @@ const words = {
   target: ['Another build', 'Otra build'], pasteBuild: ['Link or code', 'Link o código'], mine: ['Yours', 'Tuya'], theirs: ['Target', 'Objetivo'], ifYouTake: ['On your character', 'En tu personaje'], itsTree: ['Its passives', 'Sus pasivas'], itsSkills: ['Its skills', 'Sus habilidades'], itsItems: ['Its gear', 'Su equipo'], adopt: ['Use', 'Usar'], toTake: ['to take', 'por tomar'], toRefund: ['to refund', 'por reembolsar'], gear: ['Gear', 'Equipo'], total: ['Total', 'Total'], same: ['Same', 'Igual'],
   // market
   currency: ['Currency', 'Monedas'], uniques: ['Uniques', 'Únicos'], day: ['24 h', '24 h'], week: ['7 days', '7 días'], volume: ['Traded last hour', 'Movido última hora'], all: ['All', 'Todo'], others: ['Other', 'Otros'], name: ['Name', 'Nombre'], value: ['Price', 'Precio'], convert: ['Convert', 'Convertir'],
-  // codex
+  // compendium
   gems: ['Gems', 'Gemas'], supportGems: ['Supports', 'Supports'], passives: ['Passives', 'Pasivas'], keywords: ['Keywords', 'Términos'], runes: ['Augments', 'Augments'],
   // session
   maps: ['Areas', 'Zonas'], deaths: ['Deaths', 'Muertes'], time: ['Time', 'Tiempo'], average: ['Average', 'Promedio'], played: ['Played', 'Jugado'], inHideout: ['Hideout and towns', 'Refugio y pueblos'], perHour: ['per hour', 'por hora'], noLog: ['The game was not found', 'No encontré el juego'], chooseLog: ['Choose Client.txt', 'Elegir Client.txt'], liveTree: ['Passives follow the game', 'Las pasivas siguen al juego'],

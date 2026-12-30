@@ -15,6 +15,7 @@ export async function prices(league) {
   const emotions = Object.fromEntries(list.filter(c => emotion(c.name)).map(c => [emotion(c.name), c]))
   const unique = Object.fromEntries(known.filter(u => u.price).map(u => [`${u.name}|${u.base}`, u.price]))
   const named = Object.fromEntries(known.filter(u => u.price).map(u => [u.name, u.price]))
+  const skillGems = list.flatMap(c => { const m = c.name.match(/^Uncut (Skill|Spirit) Gem \(Level (\d+)\)$/); return m ? [[m[1] === 'Spirit', +m[2], c]] : [] })
   const uncut = list.flatMap(c => { const m = c.name.match(/^Uncut Support Gem \(Level (\d+)\)$/); return m ? [[+m[1], c]] : [] })
   const price = {
     names: [...Object.keys(goods), ...Object.keys(emotions), ...Object.keys(named)],
@@ -42,6 +43,7 @@ export async function prices(league) {
       // How much each one raises depends on the piece: this is the most it can take.
       if (idea.kind === 'quality') return bill([[goods[POLISH[idea.with]], idea.to - idea.from]], { upTo: true })
       if (idea.kind === 'gemquality') return bill([[goods[PRISM], idea.to - idea.from]], { upTo: true })
+      if (idea.kind === 'skill') { const gem = skillGems.filter(([spirit, level]) => spirit === !!idea.spirit && level >= idea.level).sort((a, b) => a[2].price - b[2].price)[0]; return bill([[gem?.[2], 1]]) }
       if (idea.lineage) return bill([[goods[idea.name], 1]])
       const gem = uncut.filter(([level]) => level >= idea.tier).sort((a, b) => a[1].price - b[1].price)[0]
       return bill([[gem?.[1], 1]])

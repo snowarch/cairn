@@ -834,9 +834,21 @@ local GEM = {
 	gemquality = function(g, c) g.gemList[c.position].quality = c.to end,
 }
 
+local function skillGroup(c)
+	return { label = "", enabled = true, gemList = { instance(c.gemId, c.level) }, mainActiveSkill = 1, mainActiveSkillCalcs = 1, set1 = true, set2 = true, set3 = true }
+end
 local function try(calc, c)
 	local b = build()
 	if PIECE[c.kind] then return tryOn(calc, PIECE[c.kind](c)) end
+	if c.kind == "skill" then
+		local groups = b.skillsTab.socketGroupList
+		insert(groups, skillGroup(c))
+		b.skillsTab:ProcessSocketGroup(groups[#groups])
+		local ok, out = pcall(calc)
+		table.remove(groups)
+		if not ok then error(out, 0) end
+		return out
+	end
 	if GEM[c.kind] then
 		local g = b.skillsTab.socketGroupList[c.group]
 		local old, shown = g.gemList[c.position], g.displayGemList
@@ -887,6 +899,9 @@ local function commit(c)
 		b.itemsTab:AddItem(item, true)
 		slot:SetSelItemId(item.id)
 		b.itemsTab:PopulateSlots()
+	elseif c.kind == "skill" then
+		insert(b.skillsTab.socketGroupList, skillGroup(c))
+		b.skillsTab:ProcessSocketGroup(b.skillsTab.socketGroupList[#b.skillsTab.socketGroupList])
 	elseif GEM[c.kind] then
 		local g = b.skillsTab.socketGroupList[c.group]
 		GEM[c.kind](g, c)
@@ -969,13 +984,20 @@ local function mend(base, c, v, out)
 	return v
 end
 
--- Everything of one kind that could be done, measured. `names` holds what can be bought, by name.
+-- Names as sites write them, with or without accents.
+local BARE = { a = "áàâäã", e = "éèêë", i = "íìîï", o = "óòôöõ", u = "úùûü", n = "ñ", c = "ç" }
+local ACCENT = {}
+for letter, list in pairs(BARE) do for c in list:gmatch("[\195][\128-\191]") do ACCENT[c], ACCENT[c:sub(1, 1) .. string.char(c:byte(2) - 32)] = letter, letter end end
+local function fold(name) return (plain(name):gsub("[\195][\128-\191]", ACCENT):lower()) end
+
+-- Everything of one kind that could be done, measured. `names` holds what can be bought, by name; `want`, when only some
+-- are asked for, by folded name: then these come back whatever they do.
 local LOOK = {}
 function LOOK.unique(p, add)
 	while main.uniqueDB.loading do host.frame() end
 	local level = build().characterLevel
 	for _, item in pairs(main.uniqueDB.list) do
-		if p.names[item.title] and (item.requirements.level or 0) <= level and not item.base.flask and not item.base.charm and item.base.type ~= "Jewel" then
+		if (p.want and p.want[fold(item.title or "")] or not p.want and p.names[item.title]) and (item.requirements.level or 0) <= level and not item.base.flask and not item.base.charm and item.base.type ~= "Jewel" then
 			for _, slot in ipairs(slotsFor(item)) do
 				local old = build().itemsTab.items[slot.selItemId]
 				if not old or old.title ~= item.title then add({ kind = "unique", slot = slot.slotName, name = item.title, base = item.baseName }) end
@@ -1011,7 +1033,7 @@ function LOOK.anoint(p, add)
 	local item = slot and b.itemsTab.items[slot.selItemId]
 	if not item or item.corrupted or item.mirrored then return end
 	for _, node in pairs(b.spec.nodes) do
-		if node.recipe and #node.recipe > 0 and not node.alloc and not (b.calcsTab.mainEnv.grantedPassives or {})[node.id] then
+		if node.recipe and #node.recipe > 0 and not node.alloc and (not p.want or p.want[fold(node.dn)]) and not (b.calcsTab.mainEnv.grantedPassives or {})[node.id] then
 			local have = true
 			for _, name in ipairs(node.recipe) do have = have and p.names[name] end
 			if have then add({ kind = "anoint", slot = "Amulet", name = node.dn, node = node.id, recipe = array(copyTable(node.recipe)), of = plain(item.title or item.name) }) end
@@ -1044,7 +1066,7 @@ function LOOK.support(p, add, calc, base)
 	local all = {}
 	for _, g in ipairs(b.skillsTab.socketGroupList) do for _, gem in ipairs(g.gemList) do all[gem.nameSpec] = true end end
 	for i, g in ipairs(b.skillsTab.socketGroupList) do
-		if g.enabled ~= false and #g.gemList > 0 and #(g.displaySkillList or {}) > 0 and g.source ~= "Default Attack" then
+		if g.enabled ~= false and #g.gemList > 0 and #(g.displaySkillList or {}) > 0 and g.source ~= "Default Attack" and (not p.group or p.group == i) then
 			local position, old = #g.gemList + 1, nil
 			if #g.gemList >= 6 then
 				local least
@@ -1063,7 +1085,7 @@ function LOOK.support(p, add, calc, base)
 			for _, gem in pairs(b.data.gems) do
 				local effect = gem.grantedEffect
 				if effect.support and not effect.fromItem and not effect.fromTree and not effect.legacy and not all[gem.name] and (effect.isLineage or (gem.Tier or 0) > 0)
-					and (not effect.isLineage or p.names[gem.name]) and (effect.levels[1] and effect.levels[1].levelRequirement or 0) <= b.characterLevel then
+					and (p.want and p.want[fold(gem.name)] or not p.want and (not effect.isLineage or p.names[gem.name])) and (effect.levels[1] and effect.levels[1].levelRequirement or 0) <= b.characterLevel then
 					for _, skill in ipairs(g.displaySkillList) do
 						if calcLib.canGrantedEffectSupportActiveSkill(effect, skill) then
 							add({ kind = "support", group = i, position = position, gemId = gem.id, id = gem.gameId, name = gem.name, old = old, tier = gem.Tier, lineage = effect.isLineage or nil, of = plain(g.displaySkillList[1].activeEffect.grantedEffect.name) })
@@ -1072,6 +1094,24 @@ function LOOK.support(p, add, calc, base)
 					end
 				end
 			end
+		end
+	end
+end
+
+-- Skills of their own, for what they do to the rest: only when asked for by name.
+function LOOK.skill(p, add)
+	-- At the level of the ones this character has, short of the last: that one costs more than the rest together.
+	local level = 1
+	for _, g in ipairs(build().skillsTab.socketGroupList) do
+		local gem = g.gemList[1]
+		if not g.source and gem and gem.gemData then level = math.max(level, gem.level) end
+	end
+	for _, gem in pairs(build().data.gems) do
+		local effect = gem.grantedEffect
+		if not effect.support and not effect.fromItem and not effect.fromTree and not effect.legacy and p.want[fold(gem.name)] then
+			local most = instance(gem.id).level
+			local level = math.min(level, math.max(1, most - 1))
+			add({ kind = "skill", gemId = gem.id, id = gem.gameId, name = gem.name, level = level, spirit = effect.levels[level] and (effect.levels[level].spiritReservationFlat or 0) > 0 or nil })
 		end
 	end
 end
@@ -1112,7 +1152,7 @@ function LOOK.passives(p, add, calc, base)
 			for _, n in ipairs(node.path) do set[n] = true end
 			local done, out = pcall(calc, { addNodes = set })
 			local gain = done and worth(verdict(base, out)) or 0
-			if gain > 0.5 then insert(targets, { node = node, set = set, gain = gain / #node.path }) end
+			if gain > (p.only and 0.05 or 0.5) then insert(targets, { node = node, set = set, gain = gain / #node.path }) end
 		end
 	end
 	table.sort(targets, function(x, y) return x.gain > y.gain end)
@@ -1144,13 +1184,23 @@ function api.ideas(p, id)
 	local names = {}
 	for _, name in ipairs(p.names or {}) do names[name] = true end
 	p.names = names
+	if p.want then
+		local want = {}
+		for _, name in ipairs(p.want) do want[name] = true end
+		p.want = want
+	end
+	if p.only then
+		local only = {}
+		for _, node in ipairs(p.only) do only[node] = true end
+		p.only = only
+	end
 	local calc, base = b.calcsTab:GetMiscCalculator()
 	LOOK[p.kind](p, function(c) insert(todo, c) end, calc, base)
 	local list, fixers = array {}, array {}
 	for i, c in ipairs(todo) do
 		local ok, v, out = pcall(weigh, calc, base, c)
 		if ok and p.kind == "unique" and not v.lost and (v.dmgPct or 0) * p.damage + (v.ehpPct or 0) * p.defence > 3 then v = mend(base, c, v, out) end
-		if ok and not v.lost and (v.dmgPct or 0) * p.damage + (v.ehpPct or 0) * p.defence > 0.05 then
+		if ok and not v.lost and (p.want or (v.dmgPct or 0) * p.damage + (v.ehpPct or 0) * p.defence > 0.05) then
 			c.verdict = v
 			insert(list, c)
 		elseif ok and p.kind == "rune" and c.text and c.text:find("Resistance") then
@@ -1175,6 +1225,23 @@ end
 function api.perform(p)
 	for _, c in ipairs(p.list) do commit(c) end
 	return snapshot()
+end
+
+-- Several at once, because some only make sense together.
+function api.together(p, id)
+	local start = build():SaveDB("code")
+	local _, base = build().calcsTab:GetMiscCalculator()
+	local done = array {}
+	for i, c in ipairs(p.list) do
+		if pcall(commit, c) then insert(done, i - 1) end
+		host.emit(id, floor(i / #p.list * 100))
+	end
+	local _, out = build().calcsTab:GetMiscCalculator()
+	local v = verdict(base, out)
+	v.breaks, v.sides = breaks(base, out), sides(base, out)
+	local found = { verdict = v, done = done, xml = build():SaveDB("code"), changes = changes(base, out) }
+	main:SetMode("BUILD", false, "", start); host.frame(); check()
+	return found
 end
 
 -- The same for changes found elsewhere, such as pieces on sale.
@@ -1404,7 +1471,7 @@ end
 
 ---------------------------------------------------------------------- library
 
--- PoB's own lists, once, for the codex and the global search.
+-- PoB's own lists, once, for the compendium and the global search.
 function api.library()
 	local b = build()
 	local out = { gems = array {}, uniques = array {} }

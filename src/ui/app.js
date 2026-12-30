@@ -6,14 +6,15 @@ import { Skills } from './pages/skills.js'
 import { Upgrades } from './pages/upgrades.js'
 import { Compare } from './pages/compare.js'
 import { Market } from './pages/market.js'
-import { Codex, Search } from './pages/codex.js'
+import { Compendium, Search } from './pages/compendium.js'
 import { Session } from './pages/session.js'
+import { arrived } from './pages/crowd.js'
 import { Start } from './pages/start.js'
 import { Builds, Check, Conditions, Settings, TradeChoice, openBuild } from './panels.js'
 import { t, setLanguage } from './i18n.js'
 
-const PAGES = { character: Character, tree: Tree, skills: Skills, upgrades: Upgrades, compare: Compare, market: Market, codex: Codex, session: Session }
-const FREE = new Set(['market', 'codex', 'session'])
+const PAGES = { character: Character, tree: Tree, skills: Skills, upgrades: Upgrades, compare: Compare, market: Market, compendium: Compendium, session: Session }
+const FREE = new Set(['market', 'compendium', 'session'])
 const PANELS = { builds: Builds, check: Check, search: Search, conditions: Conditions, settings: Settings, trade: TradeChoice }
 
 function App() {
@@ -52,6 +53,7 @@ window.cairn.on((event, payload) => {
   else if (event === 'session') set({ session: payload })
   else if (event === 'build') set({ build: payload })
   else if (event === 'check') set({ panel: 'check', copied: isItem(payload) ? payload : null })
+  else if (event === 'crowd') arrived(payload)
   else if (event === 'open') openBuild(/^pob2?:/.test(payload) ? { text: payload } : { path: payload })
   else if (event === 'source-changed') say(t('sourceChanged'), [t('update'), () => change(() => call('refresh'))])
 })

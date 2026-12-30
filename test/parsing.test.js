@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { sortOut } from '../src/main/crowd.js'
 import { digest, DIVINE, EXALTED, CHAOS } from '../src/main/market.js'
 import { findStat, itemText, itemQuery, shape, gather } from '../src/main/trade.js'
 import { absorb, createSite, readLimits, waitFor } from '../src/main/site.js'
@@ -112,4 +113,15 @@ test('the trade site is asked at a pace, over any of its windows', () => {
 test('a listing keeps the skills it grants', () => {
   const raw = itemText({ rarity: 'Rare', name: 'Brood Bite', typeLine: 'Bone Wand', grantedSkills: [{ name: 'Grants Skill', values: [['Level 19 Bone Blast', 25]] }], explicitMods: [{ description: '+57 to maximum Mana' }] })
   assert.match(raw, /Implicits: 1\nGrants Skill: Level 19 Bone Blast\n\+57 to maximum Mana/)
+})
+
+test('what others use comes from the page as groups, never as players', () => {
+  const page = { total: 6090, url: 'https://poe.ninja/x', lists: [
+    { title: 'Items', rows: [['Rare Wand', 100], ['Blueflame Bracers', 91], ['Byrnabas', 67], ['Some Relic', 1]] },
+    { title: 'Elemental Discharge Linked Gems', rows: [['Zenith II', 91], ["Mórrigan's Insight", 37]] },
+    { title: 'Weapon Configuration', rows: [['Wand / Focus', 45], ['Wand', 0.3]] },
+  ] }
+  const seen = sortOut(page, 'Elemental Discharge')
+  assert.deepEqual(seen.uniques, [{ name: 'Blueflame Bracers', share: 91 }, { name: 'Byrnabas', share: 67 }])
+  assert.deepEqual([seen.supports.length, seen.share["morrigan's insight"], seen.weapons.length, seen.passives], [2, 37, 1, []])
 })

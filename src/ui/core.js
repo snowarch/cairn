@@ -8,7 +8,7 @@ export { useMemo, useCallback, useLayoutEffect, render } from './vendor/preact.j
 /* ---- state ---- */
 export const state = {
   page: 'character', build: null, builds: [], settings: {}, art: { bases: {}, uniques: {}, gems: {} }, rates: null, league: null, session: null,
-  slot: null, panel: null, notice: null, look: null, busy: 0, stage: 'loading', progress: null,
+  slot: null, panel: null, notice: null, look: null, crowd: null, busy: 0, stage: 'loading', progress: null,
 }
 const listeners = new Set()
 export function set(patch) { Object.assign(state, patch); for (const l of listeners) l() }

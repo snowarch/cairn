@@ -4,6 +4,7 @@ import { ItemArt, ItemCard, GemArt, rarityOf } from '../item.js'
 import { TreeView, treeData, layout } from '../treeview.js'
 import { slotName } from './character.js'
 import { NodeCard, Tip } from './tree.js'
+import { Crowd } from './crowd.js'
 import { t } from '../i18n.js'
 
 const LINES = [['damage', s => s.dps || s.hit], ['ehp', s => s.TotalEHP], ['life', s => s.Life], ['es', s => s.EnergyShield], ['ward', s => s.Ward], ['mana', s => s.Mana], ['armour', s => s.Armour], ['evasion', s => s.Evasion]]
@@ -14,12 +15,15 @@ export function Compare() {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [tab, setTab] = useState('gear')
+  const [mode, setMode] = useState(target ? 'build' : 'crowd')
   const load = async params => {
     setBusy(true)
     try { set({ target: await call('target', params) }) } catch (error) { say(explain(error)) } finally { setBusy(false) }
   }
   const others = state.builds.filter(b => b.id !== build.id)
-  return html`<div class="page">
+  const modes = html`<${Tabs} value=${mode} options=${[['crowd', t('othersLike')], ['build', t('oneBuild')]]} onChange=${setMode} />`
+  if (mode === 'crowd') return html`<div class="page">${modes}<${Crowd} /></div>`
+  return html`<div class="page">${modes}
     <form class="toolbar" onSubmit=${e => { e.preventDefault(); if (text.trim()) load({ text }) }}>
       <input type="text" style="flex:1;max-width:560px" placeholder=${t('importHint')} value=${text} onInput=${e => setText(e.target.value)} />
       <button class="button primary" disabled=${!text.trim() || busy}>${t('compare')}</button>
@@ -33,11 +37,9 @@ export function Compare() {
 function Choose({ load, others }) {
   const { build } = useStore()
   const pob = useLoad(() => call('pobBuilds'), [])
-  const who = build.snapshot.ascendancy ?? build.snapshot.class
   return html`<div class="choose">
     ${others.length > 0 && html`<${Heading}>${t('recent')}<//><div class="builds">${others.map(b => html`<div key=${b.id}><button onClick=${() => load({ id: b.id })}><b>${b.name || b.class}</b><small>${b.class} ${b.level} · ${b.skill ?? ''}</small><span class="num"><b>${short(b.damage)}</b></span></button></div>`)}</div>`}
     ${pob.data?.length > 0 && html`<${Heading}>${t('fromPob')}<//><div class="builds">${pob.data.slice(0, 12).map(b => html`<div key=${b.path}><button onClick=${() => load({ path: b.path })}><b>${b.name}</b><small /><span /></button></div>`)}</div>`}
-    <button class="button" onClick=${async () => openLink(await call('othersLink', { who }))}>${who} ${t('onNinja')}</button>
   </div>`
 }
 

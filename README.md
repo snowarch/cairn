@@ -11,7 +11,7 @@ A companion for **Path of Exile 2** on Linux, Windows and macOS. It reads your c
 - **Upgrades**: set a budget, and it finds pieces on sale, tries each one on your character and sorts them by what they really add. One click opens that offer on the trade site.
 - **Compare**: paste somebody's build and see what is missing, what it costs, and what its gear, gems or passives would do on yours.
 - **Market**: Currency Exchange and unique prices with their last week.
-- **Codex**: gems, supports, uniques, passives and keywords.
+- **Compendium**: gems, supports, uniques, passives and keywords.
 - **Session**: areas, times and deaths, from the game's log.
 
 Every change can be undone, builds can be duplicated and compared, and any of them goes back to the game as a plan for its own Build Planner.

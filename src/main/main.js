@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { inData, readJson, save, sendWith, root } from './store.js'
 import { art, treeAsset } from './data.js'
 import { createApp } from './app.js'
+import { READER, SITE } from './crowd.js'
 
 app.setName('Cairn')
 app.setPath('userData', inData('window'))
@@ -82,6 +83,7 @@ else {
     if (process.env.CAIRN_DEBUG) window.webContents.openDevTools({ mode: 'detach' })
     await window.loadURL('cairn://app/index.html')
   })
+  app.on('browser-window-created', (_, w) => w.on('closed', () => { if (w === window && ninja && !ninja.isDestroyed()) ninja.close() }))
   app.on('window-all-closed', () => app.quit())
   app.on('quit', () => core.stop())
 }
@@ -119,8 +121,31 @@ async function menu({ add } = {}) {
   } else if (add === false) await Promise.all([entry, icon].map(path => rm(path, { force: true })))
   return existsSync(entry)
 }
+// A window on poe.ninja, for the player to look at and filter. What it shows is read each time it changes.
+let ninja
+async function crowd({ skill, show = true }) {
+  const url = await core.api.crowdPage({ skill })
+  if (!ninja || ninja.isDestroyed()) {
+    ninja = new BrowserWindow({ width: 1240, height: 860, title: 'poe.ninja', show, backgroundColor: '#0b0a09', autoHideMenuBar: true, icon: join(root, 'assets/icon.png'), webPreferences: { sandbox: true, session: session.fromPartition('poe.ninja') } })
+    const { webContents: page } = ninja
+    page.session.setPermissionRequestHandler((_, __, answer) => answer(false))
+    page.setWindowOpenHandler(({ url }) => { open(url); return { action: 'deny' } })
+    page.on('will-navigate', (event, to) => { if (!to.startsWith(`${SITE}/`)) event.preventDefault() })
+    let turn = 0
+    const read = async () => {
+      const mine = ++turn
+      await new Promise(done => setTimeout(done, 700))
+      if (mine !== turn || ninja.isDestroyed()) return
+      const found = await page.executeJavaScript(READER).catch(() => null)
+      if (mine === turn) window?.webContents.send('event', 'crowd', found)
+    }
+    page.on('did-finish-load', read)
+    page.on('did-navigate-in-page', read)
+  } else if (show) ninja.show()
+  await ninja.loadURL(url).catch(error => { if (error.code !== 'ERR_ABORTED') throw new Error('network') })
+}
 const local = {
-  menu,
+  menu, crowd,
   openLink: ({ url }) => open(url),
   copy: ({ text }) => clipboard.writeText(text),
   paste: () => clipboard.readText(),

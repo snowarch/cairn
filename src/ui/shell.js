@@ -4,7 +4,7 @@ import { GemArt } from './item.js'
 import { warning } from './pobwords.js'
 import { t } from './i18n.js'
 
-const PAGES = ['character', 'tree', 'skills', 'upgrades', 'compare', 'market', 'codex', 'session']
+const PAGES = ['character', 'tree', 'skills', 'upgrades', 'compare', 'market', 'compendium', 'session']
 const NEEDS_BUILD = new Set(['character', 'tree', 'skills', 'upgrades', 'compare'])
 export const hasRail = s => s.build && NEEDS_BUILD.has(s.page)
 
