@@ -13,9 +13,10 @@ export const savedLink = (league, id) => `${SITE}/trade2/search/poe2/${encodeURI
 // round number. So it asks for the best rolls of the modifier that counts most here, then for several of those that count
 // at once, then for the next ones, for as long as few turn up or more is asked for (`depth`). What it finds
 // stays in `site`, also when it asks to wait: then the answer says until when.
-const HOLDS = { Fire: 'pseudo.pseudo_total_fire_resistance', Cold: 'pseudo.pseudo_total_cold_resistance', Lightning: 'pseudo.pseudo_total_lightning_resistance', Str: 'pseudo.pseudo_total_strength', Dex: 'pseudo.pseudo_total_dexterity', Int: 'pseudo.pseudo_total_intelligence', Spirit: 'explicit.stat_3981240776', Move: 'explicit.stat_2250533757' }
+const HOLDS = { Fire: 'pseudo.pseudo_total_fire_resistance', Cold: 'pseudo.pseudo_total_cold_resistance', Lightning: 'pseudo.pseudo_total_lightning_resistance', Chaos: 'pseudo.pseudo_total_chaos_resistance', Str: 'pseudo.pseudo_total_strength', Dex: 'pseudo.pseudo_total_dexterity', Int: 'pseudo.pseudo_total_intelligence', Spirit: 'explicit.stat_3981240776', Move: 'explicit.stat_2250533757' }
 const RARE = /^(Legacy of |#% increased bonuses gained from )/
 const ELEMENT = /to (all Elemental|Fire|Cold|Lightning|(Fire|Cold|Lightning) and \w+) Resistances?$/
+const CHAOS = /Chaos Resistances?$/
 const ATTRIBUTE = /to (all Attributes|(Strength|Dexterity|Intelligence)( and \w+)?)$/
 // The site takes seven filters from someone who is not signed in. Should it take fewer one day, this follows.
 let width = 7
@@ -25,7 +26,7 @@ export async function gather(site, league, { filters, status, mods, must = [], n
   const held = Object.entries(needs ?? {}).map(([what, min]) => ({ id: HOLDS[what], value: { min: Math.ceil(min) } }))
   const holds = ids => held.some(h => ids.includes(h.id))
   const elements = holds([HOLDS.Fire, HOLDS.Cold, HOLDS.Lightning]), attributes = holds([HOLDS.Str, HOLDS.Dex, HOLDS.Int])
-  const strong = mods.filter(m => m.id.startsWith('explicit.') && m.gain > 0 && !RARE.test(m.text) && !holds([m.id]) && !(elements && ELEMENT.test(m.text)) && !(attributes && ATTRIBUTE.test(m.text)))
+  const strong = mods.filter(m => m.id.startsWith('explicit.') && m.gain > 0 && !RARE.test(m.text) && !holds([m.id]) && !(elements && ELEMENT.test(m.text)) && !(holds([HOLDS.Chaos]) && CHAOS.test(m.text)) && !(attributes && ATTRIBUTE.test(m.text)))
   if (!strong.length && !held.length && !must.length) return {}
   const base = [...must.map(id => ({ id })), ...held]
   const least = (m, part) => ({ id: m.id, value: { min: Math.floor(m.gain / m.weight * part * 100) / 100 } })

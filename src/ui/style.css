@@ -122,6 +122,7 @@ select option { background: var(--raised); color: var(--text); font-family: var(
 .stats p > small { min-width: 0; }
 .stats .delta { font-size: 12px; margin-left: 0; }
 .rail footer { padding: 12px 18px 24px; display: grid; gap: 8px; }
+.warning.spirit div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } .warning.spirit .button { text-decoration: none; } .warning.spirit small { color: var(--dim); }
 .warning button { text-decoration: underline; color: var(--gold); }
 .warning { color: var(--bad); font-size: 13px; padding: 10px 18px; border-bottom: 1px solid var(--line); display: grid; gap: 2px; }
 

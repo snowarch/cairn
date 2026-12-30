@@ -299,7 +299,7 @@ export function createApp(emit = () => {}) {
       return all
     },
     // The best of all of it together for what there is to spend.
-    async combine({ list, budget }, progress) {
+    async combine({ list, budget, loose = false }, progress) {
       const { damage, defence } = goal()
       const worth = c => (c.verdict.dmgPct ?? 0) * damage + (c.verdict.ehpPct ?? 0) * defence
       // The strongest and the best value of every place, so that no kind crowds out the others.
@@ -311,7 +311,7 @@ export function createApp(emit = () => {}) {
       if (!chosen.length && !walks.length) return { steps: [] }
       const found = await alone(async () => {
         await jobs.call('open', { name: build.name, xml: build.xml })
-        return jobs.call('combine', { list: chosen.map(bare), fixers: mend.map(bare), walks, budget, damage, defence }, progress)
+        return jobs.call('combine', { list: chosen.map(bare), fixers: mend.map(bare), walks, budget, damage, defence, loose }, progress)
       })
       return { ...found, steps: found.steps.map(s => ({ ...(s.change ? { ...s.change, buy: [] } : [...chosen, ...mend][s.index]), verdict: s.verdict })) }
     },

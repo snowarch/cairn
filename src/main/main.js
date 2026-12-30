@@ -1,6 +1,9 @@
 // The desktop window: serves the interface, the game's art from the local cache, and answers its calls.
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, session, shell } from 'electron'
+import { homedir } from 'node:os'
 import { join, normalize } from 'node:path'
+import { copyFile, mkdir, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { inData, readJson, save, sendWith, root } from './store.js'
 import { art, treeAsset } from './data.js'
@@ -101,7 +104,23 @@ function asBrowser() {
 }
 
 const open = url => { if (/^https:\/\//.test(url)) shell.openExternal(url) }
+// The entry in the programs menu, for whoever runs it without a package that brings one. Only when asked, and it leaves
+// nothing behind when taken off.
+const share = join(process.env.XDG_DATA_HOME || join(homedir(), '.local/share'))
+const entry = join(share, 'applications/cairn.desktop'), icon = join(share, 'icons/hicolor/512x512/apps/cairn.png')
+const quoted = path => `"${path.replace(/[\\"`$]/g, '\\$&').replace(/%/g, '%%')}"`
+async function menu({ add } = {}) {
+  if (process.platform !== 'linux') return null
+  if (add === true) {
+    await mkdir(join(icon, '..'), { recursive: true })
+    await copyFile(join(root, 'assets/icon.png'), icon)
+    const command = process.env.APPIMAGE ? [process.env.APPIMAGE] : /\.asar$/.test(root) ? [process.execPath] : [process.execPath, root]
+    await save(entry, ['[Desktop Entry]', 'Type=Application', 'Name=Cairn', 'Comment=Companion for Path of Exile 2', 'Comment[es]=Compañero para Path of Exile 2', `Exec=${command.map(quoted).join(' ')}`, 'Icon=cairn', 'StartupWMClass=cairn', 'Categories=Game;', 'Terminal=false', ''].join('\n'))
+  } else if (add === false) await Promise.all([entry, icon].map(path => rm(path, { force: true })))
+  return existsSync(entry)
+}
 const local = {
+  menu,
   openLink: ({ url }) => open(url),
   copy: ({ text }) => clipboard.writeText(text),
   paste: () => clipboard.readText(),

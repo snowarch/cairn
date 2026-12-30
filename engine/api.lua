@@ -270,6 +270,17 @@ local function sets()
 	}
 end
 
+-- Who holds the spirit.
+local function reserving(env)
+	local list, index = array {}, {}
+	for i, group in ipairs(build().skillsTab.socketGroupList) do index[group] = i end
+	for _, skill in ipairs(env.player.activeSkillList) do
+		local spirit = num(skill.skillData.SpiritReservedBase or 0)
+		if spirit > 0 then insert(list, { name = plain(skill.activeEffect.grantedEffect.name), spirit = spirit, group = index[skill.socketGroup] }) end
+	end
+	table.sort(list, function(x, y) return x.spirit > y.spirit end)
+	return list
+end
 local function snapshot()
 	local b = build()
 	local env = b.calcsTab.mainEnv
@@ -281,7 +292,7 @@ local function snapshot()
 		name = b.buildName, level = b.characterLevel, class = b.spec.curClassName, ascendancy = asc ~= "None" and asc or nil,
 		weaponSet = env.weaponSet or 1, stats = numbers(b.calcsTab.mainOutput), skill = main and plain(main.activeEffect.grantedEffect.name),
 		skillGem = main and main.activeEffect.gemData and main.activeEffect.gemData.gameId,
-		items = worn(), groups = gems(), tree = tree(), sets = sets(), warnings = warnings,
+		items = worn(), groups = gems(), tree = tree(), sets = sets(), warnings = warnings, reserved = reserving(env),
 	}
 end
 
@@ -892,7 +903,7 @@ local function commit(c)
 	rebuild()
 end
 
--- What nobody wants to give up: a resistance at its maximum, the attributes a piece asks for, spirit for what is
+-- What nobody wants to give up: a resistance, unless there is more than its maximum, the attributes a piece asks for, spirit for what is
 -- reserved, and the speed of the boots.
 local ELEMENTS, ATTRIBUTES = { "Fire", "Cold", "Lightning" }, { "Str", "Dex", "Int" }
 local function breaks(base, out)
@@ -901,6 +912,8 @@ local function breaks(base, out)
 		local from, to = base[e .. "Resist"] or 0, out[e .. "Resist"] or 0
 		if to < from then insert(list, { what = e, from = num(from), to = num(to) }) end
 	end
+	local chaos, left = base.ChaosResist or 0, out.ChaosResist or 0
+	if left <= chaos - 5 then insert(list, { what = "Chaos", from = num(chaos), to = num(left) }) end
 	for _, a in ipairs(ATTRIBUTES) do
 		local missing = (out["Req" .. a] or 0) - (out[a] or 0)
 		if missing > math.max(0, (base["Req" .. a] or 0) - (base[a] or 0)) then insert(list, { what = a, missing = num(missing) }) end
@@ -914,8 +927,6 @@ end
 -- What it takes away without breaking anything, when it is a good part of what there was.
 local function sides(base, out)
 	local list = array {}
-	local from, to = base.ChaosResist or 0, out.ChaosResist or 0
-	if to <= from - 5 then insert(list, { what = "Chaos", from = num(from), to = num(to) }) end
 	for _, k in ipairs({ "EnergyShield", "Mana", "ManaRegenRecovery" }) do
 		local was, is = base[k] or 0, out[k] or 0
 		if was > 0 and is < was * 0.9 and (k ~= "EnergyShield" or was > 300) then insert(list, { what = k, pct = num((is / was - 1) * 100) }) end
@@ -928,10 +939,16 @@ local function weigh(calc, base, c)
 	v.breaks, v.sides = breaks(base, out), sides(base, out)
 	return v, out
 end
--- A piece that only lacks attributes is worn by turning a few attribute passives.
+-- A piece that lacks one attribute is worn by turning a few attribute passives.
 local function mend(base, c, v, out)
-	local need = #v.breaks == 1 and v.breaks[1]
-	if not need or not ATTRIBUTE[need.what] or need.missing > 50 then return v end
+	local need
+	for _, b in ipairs(v.breaks) do
+		if ATTRIBUTE[b.what] then
+			if need or b.missing > 50 then return v end
+			need = b
+		end
+	end
+	if not need then return v end
 	local from, spare
 	for _, a in ipairs(ATTRIBUTES) do
 		local left = (out[a] or 0) - (out["Req" .. a] or 0)
@@ -945,7 +962,7 @@ local function mend(base, c, v, out)
 		return (weigh(calc, base, c))
 	end)
 	undo()
-	if ok and #better.breaks == 0 then
+	if ok and #better.breaks < #v.breaks then
 		c.turn = { from = from, to = need.what, count = count }
 		return better
 	end
@@ -1184,15 +1201,21 @@ function api.combine(p, id)
 	local start = build():SaveDB("code")
 	local function back(xml) main:SetMode("BUILD", false, "", xml); host.frame(); check() end
 	local function worth(v) return (v.dmgPct or 0) * p.damage + (v.ehpPct or 0) * p.defence end
+	-- Whoever does not mind may give up chaos resistance or speed; the rest leaves a character that does not work.
+	local function stops(v)
+		local count = 0
+		for _, b in ipairs(v.breaks) do if not (p.loose and (b.what == "Chaos" or b.what == "Move")) then count = count + 1 end end
+		return count
+	end
 	local only = {}
 	for _, node in ipairs(p.walks or {}) do only[node] = true end
 	local best
-	for pass, style in ipairs({ "value", "gain" }) do
+	for pass, style in ipairs({ "value", "gain", "mended" }) do
 		if pass > 1 then back(start) end
 		local _, first = build().calcsTab:GetMiscCalculator()
 		local run = { left = p.budget, steps = array {}, taken = {} }
 		local skip, broken, walks = {}, {}, nil
-		local function rank(s, cost) return style == "gain" and s or s / math.max(cost, p.budget * 0.01) end
+		local function rank(s, cost) return style ~= "value" and s or s / math.max(cost, p.budget * 0.01) end
 		local function free(c)
 			local at, what = place(c)
 			local used = run.taken[at]
@@ -1220,7 +1243,7 @@ function api.combine(p, id)
 				for _, c in ipairs(walks or {}) do
 					if (run.walked or 0) < 4 then
 						local ok, v = pcall(weigh, calc, base, c)
-						local s = ok and #v.breaks == 0 and worth(v) or 0
+						local s = ok and stops(v) == 0 and worth(v) or 0
 						if s > 1 and (not top or rank(s, 0) > top) then pick, top, gain = c, rank(s, 0), v end
 					end
 				end
@@ -1235,7 +1258,7 @@ function api.combine(p, id)
 						local s = ok and not v.lost and worth(v) or 0
 						-- What takes a good part of the money has to give a good part of the gain.
 						if s < 0.3 or s < 8 * c.cost / p.budget then skip[i] = true
-						elseif #v.breaks > 0 then broken[i] = s
+						elseif stops(v) > 0 then broken[i] = s
 						else
 							broken[i] = nil
 							if not top or rank(s, c.cost) > top then pick, top, gain = i, rank(s, c.cost), v end
@@ -1251,50 +1274,71 @@ function api.combine(p, id)
 					skip[pick] = true
 					take(pick, p.list[pick], gain)
 				end
-				host.emit(id, floor((pass - 1) * 50 + math.min(1, #run.steps / 10) * 50))
+				host.emit(id, floor((pass - 1 + math.min(1, #run.steps / 10)) * 33))
 			end
 		end
-		climb()
-		-- A piece that is worth it but breaks a resistance may pay for the rune that mends it.
-		local order = {}
-		for i, s in pairs(broken) do if s > 4 and free(p.list[i]) and (p.list[i].kind == "item" or p.list[i].kind == "unique") then insert(order, i) end end
-		table.sort(order, function(x, y) return broken[x] > broken[y] end)
-		for n = 1, math.min(#order, 4) do
-			local c = p.list[order[n]]
-			if free(c) and not c.turn then
-				local _, before = build().calcsTab:GetMiscCalculator()
-				local keep = { xml = build():SaveDB("code"), left = run.left, steps = #run.steps, taken = copyTable(run.taken) }
-				take(order[n], c, weigh(build().calcsTab:GetMiscCalculator(), before, c))
-				local whole
-				for _ = 1, 3 do
-					local calc = build().calcsTab:GetMiscCalculator()
-					local pick, top, gain
-					for i, f in ipairs(p.fixers or {}) do
-						if free(f) then
-							local ok, v = pcall(weigh, calc, before, f)
-							if ok and not v.lost then
-								local hurt = 0
-								for _, x in ipairs(v.breaks) do hurt = hurt + (x.missing or x.from - x.to) end
-								local s = worth(v) - hurt * 3 - f.cost / p.budget
-								if not top or s > top then pick, top, gain = i, s, v end
+		-- A piece that is worth it but breaks a resistance may pay for the runes that mend it.
+		local function mendings(least)
+			local order = {}
+			for i, s in pairs(broken) do if s > least and free(p.list[i]) and (p.list[i].kind == "item" or p.list[i].kind == "unique") then insert(order, i) end end
+			table.sort(order, function(x, y) return broken[x] > broken[y] end)
+			for n = 1, math.min(#order, 4) do
+				local c = p.list[order[n]]
+				if free(c) then
+					local _, before = build().calcsTab:GetMiscCalculator()
+					local keep = { xml = build():SaveDB("code"), left = run.left, steps = #run.steps, taken = copyTable(run.taken) }
+					take(order[n], c)
+					local _, now = build().calcsTab:GetMiscCalculator()
+					local v = verdict(before, now)
+					v.breaks, v.sides = breaks(before, now), sides(before, now)
+					run.steps[#run.steps].verdict = v
+					local whole
+					for _ = 1, 3 do
+						local calc = build().calcsTab:GetMiscCalculator()
+						local pick, top, gain
+						for i, f in ipairs(p.fixers or {}) do
+							if free(f) then
+								local ok, v = pcall(weigh, calc, before, f)
+								if ok and not v.lost then
+									local hurt = 0
+									for _, x in ipairs(v.breaks) do hurt = hurt + (x.missing or x.from - x.to) end
+									local s = worth(v) - hurt * 3 - f.cost / p.budget
+									if not top or s > top then pick, top, gain = i, s, v end
+								end
 							end
 						end
+						if not pick then break end
+						take(#p.list + pick, p.fixers[pick], gain)
+						if stops(gain) == 0 then whole = worth(gain) > 1; break end
 					end
-					if not pick then break end
-					take(#p.list + pick, p.fixers[pick], gain)
-					if #gain.breaks == 0 then whole = worth(gain) > 1; break end
-				end
-				if not whole then
-					back(keep.xml)
-					run.left, run.taken = keep.left, keep.taken
-					while #run.steps > keep.steps do table.remove(run.steps) end
+					if not whole then
+						back(keep.xml)
+						run.left, run.taken = keep.left, keep.taken
+						while #run.steps > keep.steps do table.remove(run.steps) end
+					end
 				end
 			end
 		end
+		-- The third time it starts with those, before anything small takes their place.
+		if style == "mended" then
+			local calc, base = build().calcsTab:GetMiscCalculator()
+			for i, c in ipairs(p.list) do
+				if (c.kind == "item" or c.kind == "unique") and c.score > 8 and free(c) then
+					local undo = c.turn and turn(c.turn.from, c.turn.to, c.turn.count)
+					local ok, v = pcall(weigh, undo and build().calcsTab:GetMiscCalculator() or calc, base, c)
+					if undo then undo(); calc = build().calcsTab:GetMiscCalculator() end
+					if ok and not v.lost and stops(v) > 0 then broken[i] = worth(v) end
+				end
+			end
+			mendings(8)
+			broken = {}
+		end
+		climb()
+		mendings(4)
 		climb()
 		local _, last = build().calcsTab:GetMiscCalculator()
 		local v = verdict(first, last)
-		v.sides = sides(first, last)
+		v.breaks, v.sides = breaks(first, last), sides(first, last)
 		if #run.steps > 0 and (not best or worth(v) > best.score) then
 			best = { score = worth(v), verdict = v, steps = run.steps, spent = p.budget - run.left, xml = build():SaveDB("code"), stats = numbers(build().calcsTab.mainOutput) }
 		end

@@ -20,14 +20,15 @@ export function Upgrades() {
   const { build, slot, settings, rates, look } = s
   const items = build.snapshot.items.filter(i => SLOTS.includes(i.slot) || (i.item && (i.node || i.slot.endsWith('Swap'))))
   const chosen = items.some(i => i.slot === slot) ? slot : null
-  const budget = { amount: 1, coin: 'divine', pay: '', status: 'securable', corrupted: true, ...settings.budget }
+  const budget = { amount: 1, coin: 'divine', pay: '', status: 'securable', corrupted: true, safe: true, ...settings.budget }
   const [draft, setDraft] = useState(budget)
   const [kind, setKind] = useState('all')
   const [order, setOrder] = useState('strongest')
-  const [safe, setSafe] = useState(true)
+  const { safe } = draft
   const [open, setOpen] = useState(null)
   const price = b => b.amount * (rates?.[b.coin] ?? 1)
   const save = async patch => { const next = { ...draft, ...patch }; setDraft(next); set({ settings: await call('settings', { budget: next }) }) }
+  const setSafe = async safe => { await save({ safe }); if (look && look.revision === build.revision && !look.measuring) look.replan() }
   const share = settings.defenceWeight / (settings.damageWeight + settings.defenceWeight) * 100
 
   // Two things at once: what can be measured here, and slot by slot what is on sale. What was seen before comes first,
@@ -45,7 +46,7 @@ export function Upgrades() {
     const plan = async () => {
       if (!mine()) return
       update({ planning: true })
-      try { update({ plan: await call('combine', { list: [...turn.ideas, ...turn.offers].filter(o => o.verdict && !o.verdict.lost), budget: price(state.settings.budget ?? draft) }) }) } catch (error) { console.error(error) }
+      try { update({ plan: await call('combine', { list: [...turn.ideas, ...turn.offers].filter(o => o.verdict && !o.verdict.lost), budget: price(state.settings.budget ?? draft), loose: (state.settings.budget ?? draft).safe === false }) }) } catch (error) { console.error(error) }
       update({ planning: false })
     }
     turn.replan = plan
@@ -130,7 +131,7 @@ export function Upgrades() {
       ${look?.until > 0 && html`<${Later} until=${look.until} link=${look.links[look.waiting]} />`}
       ${look && settings.trade === 'site' && Object.keys(look.links).length > 0 && html`<div class="links"><span class="dim">${t('onSite')}</span>${Object.entries(look.links).map(([name, link]) => html`<button class="button small" onClick=${() => openLink(link)}>${slotName(name)}</button>`)}</div>`}
       ${look?.error && html`<${Failure} error=${look.error} retry=${() => run()} />`}
-      ${look && (look.plan?.steps.length > 0 || look.planning) && !chosen && html`<${Plan} look=${look} stale=${stale} onPick=${setOpen} open=${open} />`}
+      ${look && (look.plan?.steps.length > 0 || look.planning) && !chosen && html`<${Plan} look=${look} stale=${stale} onPick=${setOpen} open=${open} left=${safe && all.filter(o => o.cost <= limit && o.verdict.breaks?.length && worth(o.verdict, settings) > 8).sort((a, b) => worth(b.verdict, settings) - worth(a.verdict, settings))[0]} />`}
       ${(fits.length > 0 || (look && !busy && !look.until)) && html`<div class="between kinds"><${Tabs} value=${kind} options=${[['all', t('all')], ...KINDS.filter(([k]) => count[k]).map(([k, l]) => [k, html`${t(l)}<small>${count[k]}</small>`])]} onChange=${setKind} />
         <select value=${order} onChange=${e => setOrder(e.target.value)}>${['strongest', 'perDivine', 'cheapest'].map(k => html`<option value=${k}>${t(k)}</option>`)}</select></div>
         <div class="offers ${stale ? 'stale' : ''}">${shown.map(o => html`<${Row} key=${keyOf(o)} idea=${o} on=${open && keyOf(open) === keyOf(o)} onClick=${() => setOpen(o)} />`)}</div>
@@ -145,7 +146,7 @@ export function Upgrades() {
 }
 
 /* ---- the plan ---- */
-function Plan({ look, stale, onPick, open }) {
+function Plan({ look, stale, onPick, open, left }) {
   const { plan } = look
   if (!plan) return html`<section class="plan"><${Busy} text=${t('planning')} /></section>`
   const { verdict: v } = plan
@@ -161,6 +162,7 @@ function Plan({ look, stale, onPick, open }) {
       <button class="button" onClick=${copy}>${t('copyList')}</button>
       ${applied ? html`<span class="up">${t('inPlace')}</span>` : html`<button class="button primary" disabled=${stale} onClick=${apply}>${t('tryAll')}</button>`}</header>
     ${plan.steps.map((o, i) => html`<${Row} key=${i} idea=${o} number=${i + 1} on=${open === o} onClick=${() => onPick(o)} />`)}
+    ${left && html`<h4 class="dim nearest">${t('leftOut')}</h4><${Row} idea=${left} on=${open === left} onClick=${() => onPick(left)} />`}
   </section>`
 }
 
@@ -173,7 +175,7 @@ const Art = ({ idea: o }) => {
   if (o.node) return tree.data?.nodes[o.node] ? html`<${Sprite} node=${{ ...tree.data.nodes[o.node], id: o.node }} size=${40} />` : html`<span class="cell" />`
   return html`<span class="cell"><img class="art" src=${artUrl(o.buy?.[0]?.art)} alt="" /></span>`
 }
-const names = { Fire: 'Fire', Cold: 'Cold', Lightning: 'Lightning', Spirit: 'Spirit', Str: 'Str', Dex: 'Dex', Int: 'Int' }
+const names = { Fire: 'Fire', Cold: 'Cold', Lightning: 'Lightning', Chaos: 'Chaos', Spirit: 'Spirit', Str: 'Str', Dex: 'Dex', Int: 'Int' }
 const COLOR = { item: 'rare', unique: 'unique', support: 'gem', gemquality: 'gem', anoint: 'rare', passives: 'rare', rune: 'currency', quality: 'currency' }
 function where(o) {
   if (o.kind === 'item' || o.kind === 'unique') { const worn = state.look?.worn[o.slot]; return `${slotName(o.slot)}${worn ? ` · ${t('replaces')} ${worn}` : ''}` }
@@ -186,7 +188,7 @@ function where(o) {
 }
 const title = o => o.kind === 'quality' ? `${t('quality')} · ${slotName(o.slot)}` : o.kind === 'gemquality' ? `${t('quality')} · ${o.name}` : o.name
 const SIDE = { EnergyShield: 'es', Mana: 'mana', ManaRegenRecovery: 'manaRegen' }
-export const Breaks = ({ verdict, turn, bring }) => html`${(verdict.sides ?? []).map(b => html`<small class="chip">${b.what === 'Chaos' ? `Chaos ${n(b.from)} → ${n(b.to)}` : `${t(SIDE[b.what])} ${pct(b.pct, 0)}`}</small>`)}${(verdict.breaks ?? []).map(b => html`<small class="chip down">${b.what === 'Move' ? t('move') : names[b.what]} ${b.missing ? `−${n(b.missing)}` : `${n(b.from)} → ${n(b.to)}`}</small>`)}${bring?.length > 0 && html`<small class="chip">${t('sameRunes')}</small>`}${turn && html`<small class="chip">${turn.count} ${t('passives').toLowerCase()} ${turn.from} → ${turn.to}</small>`}`
+export const Breaks = ({ verdict, turn, bring }) => html`${(verdict.sides ?? []).map(b => html`<small class="chip">${t(SIDE[b.what])} ${pct(b.pct, 0)}</small>`)}${(verdict.breaks ?? []).map(b => html`<small class="chip down">${b.what === 'Move' ? t('move') : names[b.what]} ${b.missing ? `−${n(b.missing)}` : `${n(b.from)} → ${n(b.to)}`}</small>`)}${bring?.length > 0 && html`<small class="chip">${t('sameRunes')}</small>`}${turn && html`<small class="chip">${turn.count} ${t('passives').toLowerCase()} ${turn.from} → ${turn.to}</small>`}`
 
 function Row({ idea: o, on, number, onClick }) {
   return html`<button class="offer ${on ? 'on' : ''} ${number ? 'numbered' : ''}" onClick=${onClick}>

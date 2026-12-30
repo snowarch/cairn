@@ -146,6 +146,8 @@ export function Settings() {
   const { settings, game } = useStore()
   const leagues = useLoad(() => call('leagues'), [])
   const [update, setUpdate] = useState(null)
+  const [inMenu, setInMenu] = useState(null)
+  useEffect(() => { call('menu').then(setInMenu) }, [])
   const save = async patch => set({ settings: await call('settings', patch) })
   const Row = ({ label, children }) => html`<label class="setting"><span>${label}</span><div>${children}</div></label>`
   return html`<${Drawer} title=${t('settings')} width=${460}>
@@ -155,6 +157,7 @@ export function Settings() {
     <${Row} label=${t('gameLog')}><button class="button small" onClick=${chooseLog}>${game?.log ? t('found') : t('choose')}</button><//>
     <${Row} label=${t('liveTree')}><input type="checkbox" checked=${settings.liveTree} onChange=${e => save({ liveTree: e.target.checked })} /><//>
     <${Row} label=${t('pobFolder')}><button class="button small" onClick=${async () => { const path = await call('pick', { kind: 'folder' }); if (path) save({ pobDir: path }) }}>${settings.pobDir ? settings.pobDir.split(/[\\/]/).slice(-2).join('/') : t('choose')}</button><//>
+    ${inMenu !== null && html`<${Row} label=${t('programsMenu')}><button class="button small" onClick=${async () => setInMenu(await call('menu', { add: !inMenu }))}>${inMenu ? t('remove') : t('add')}</button><//>`}
     <${Row} label=${`Path of Building ${state.engineVersion ?? ''}`}><button class="button small" disabled=${update === 'busy'} onClick=${async () => { setUpdate('busy'); try { const fresh = await call('update'); if (fresh) location.reload(); else setUpdate('done') } catch (error) { setUpdate(null); say(explain(error)) } }}>${update === 'busy' ? `${state.progress?.done ?? 0}/${state.progress?.total ?? 0}` : update === 'done' ? t('upToDate') : t('checkUpdate')}</button><//>
     <footer class="about"><p>Cairn ${state.version}</p><p>${t('sources')}</p><p>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</p></footer>
   <//>`

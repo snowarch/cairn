@@ -21,7 +21,10 @@ const words = {
   thisOne: ['This one alone', 'Este solo'], withPath: ['With the way there', 'Con el camino'], take: ['Allocate', 'Asignar'], refund: ['Refund', 'Reembolsar'], none: ['Off', 'Nada'], both: ['Both', 'Los dos'],
   // skills
   supports: ['Supports', 'Supports'], main: ['Main', 'Principal'], add: ['Add', 'Agregar'], replace: ['Replace', 'Reemplazar'], turnOff: ['Turn off', 'Apagar'], turnOn: ['Turn on', 'Encender'], addSkill: ['Add a skill', 'Agregar habilidad'], lineage: ['Lineage', 'Linaje'], measured: ['Measured on this build', 'Medido en tu build'],
+  programsMenu: ['Programs menu', 'Menú de programas'],
   // upgrades
+  leftOut: ['Left out for what it breaks', 'Quedó afuera por lo que rompe'],
+  overspent: ['Spirit', 'Espíritu'], whichIsOff: ['Which one is off in the game?', '¿Cuál tenés apagada en el juego?'],
   nearest: ['The closest on sale', 'Lo más cercano en venta'],
   sameRunes: ['with the runes and anoint you wear', 'con las runas y la unción que usás'],
   manaRegen: ['Mana regeneration', 'Regeneración de maná'],

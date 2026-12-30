@@ -67,6 +67,13 @@ const OTHERS = [
 ]
 const HITS = [['Physical', 'text'], ['Fire', 'fire'], ['Cold', 'cold'], ['Lightning', 'lightning'], ['Chaos', 'chaos']]
 
+// The game never lets more spirit be reserved than there is: something listed here is switched off over there, and an
+// import cannot tell which.
+function Overspent({ s }) {
+  const over = -s.stats.SpiritUnreserved
+  return html`<div class="warning spirit"><p>${t('overspent')} ${n(s.stats.Spirit + over)} / ${n(s.stats.Spirit)}</p><p class="dim">${t('whichIsOff')}</p>
+    <div>${s.reserved.map(r => html`<button class="button small ${r.spirit >= over ? '' : 'quiet'}" disabled=${!r.group} onClick=${() => edit('gem', { group: r.group, enabled: false })}>${r.name} <small>${n(r.spirit)}</small></button>`)}</div></div>`
+}
 function Row({ row: [key, stat, show, note], now, base }) {
   const value = now[stat]
   const text = value ? show(value) : null
@@ -99,7 +106,8 @@ export function Rail() {
     </div>
     <div class="resists">${['Fire', 'Cold', 'Lightning', 'Chaos'].map(e => html`<div class=${(now[`${e}Resist`] ?? 0) < (e === 'Chaos' ? 0 : 75) ? 'low' : ''} style=${{ color: `var(--${e.toLowerCase()})` }}><b>${n(now[`${e}Resist`] ?? 0)}%</b><small>${now[`${e}ResistOverCap`] ? `+${n(now[`${e}ResistOverCap`])}` : e}</small></div>`)}</div>
     ${!s.tree.latest && html`<div class="warning"><p>${t('oldTree')} ${s.tree.version.replace('_', '.')} <button onClick=${() => edit('modernize')}>${t('modernize')}</button></p></div>`}
-    ${s.warnings.length > 0 && html`<div class="warning">${s.warnings.map(w => html`<p>${warning(w)}</p>`)}</div>`}
+    ${now.SpiritUnreserved < 0 && html`<${Overspent} s=${s} />`}
+    ${s.warnings.filter(w => !/Spirit is negative/.test(w)).length > 0 && html`<div class="warning">${s.warnings.filter(w => !/Spirit is negative/.test(w)).map(w => html`<p>${warning(w)}</p>`)}</div>`}
     <div class="stats"><h3>${t('defence')}</h3>${DEFENCES.map(row => html`<${Row} row=${row} now=${now} base=${old} />`)}</div>
     <div class="stats offence"><h3>${t('offence')}</h3>${OFFENCE.map(row => html`<${Row} row=${row} now=${now} base=${old} />`)}</div>
     <div class="stats"><p><span>Str</span><b class=${now.ReqStr > now.Str ? 'down' : ''}>${n(now.Str)}</b><span>Dex</span><b class=${now.ReqDex > now.Dex ? 'down' : ''}>${n(now.Dex)}</b><span>Int</span><b class=${now.ReqInt > now.Int ? 'down' : ''}>${n(now.Int)}</b></p>
