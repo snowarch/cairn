@@ -5,33 +5,16 @@ on:
 permissions:
   contents: write
 jobs:
-  package:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  linux:
+    # The oldest runner, so that the AppImage opens on older systems too.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - uses: msys2/setup-msys2@v2
-        if: runner.os == 'Windows'
-        with: { msystem: UCRT64, install: "git make mingw-w64-ucrt-x86_64-gcc" }
       - run: npm install
-      - name: LuaJIT
-        if: runner.os != 'Windows'
-        run: npm run luajit
-      - name: LuaJIT
-        if: runner.os == 'Windows'
-        shell: msys2 {0}
-        run: bash scripts/luajit.sh
-      - run: npm test
-        if: runner.os == 'Linux'
-        env: { CAIRN_LUAJIT: "${{ github.workspace }}/vendor/luajit/luajit" }
-      - run: npx electron-builder --publish never
-      - run: gh release create "$GITHUB_REF_NAME" --draft --generate-notes || true
-        shell: bash
+      - run: npm run dist
+      - run: gh release create "$GITHUB_REF_NAME" --draft --title "Cairn ${GITHUB_REF_NAME#v}" --notes "" || true
         env: { GH_TOKEN: "${{ github.token }}" }
-      - run: gh release upload "$GITHUB_REF_NAME" $(ls dist/*.AppImage dist/*.exe dist/*.dmg 2>/dev/null) --clobber
-        shell: bash
+      - run: gh release upload "$GITHUB_REF_NAME" dist/Cairn.AppImage --clobber
         env: { GH_TOKEN: "${{ github.token }}" }

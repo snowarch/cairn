@@ -15,4 +15,4 @@
 
 - [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), MIT.
 - The passive tree, its art, and the names and art of items belong to Grinding Gear Games. They come from GGG's public export and from RePoE, and stay in the player's own cache.
-- Prices come from GGG's Currency Exchange API and poe2scout.com.
+- Prices come from GGG's Currency Exchange API and poe2scout.com. What other players use is read from the poe.ninja page the player opens.
