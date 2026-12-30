@@ -3,12 +3,12 @@ import { html, call, artUrl, useEffect, useRef } from './core.js'
 
 const sheets = {}
 // Every sheet is stored at half size: one pixel is two units of the tree.
-export function sheet(name) {
-  return sheets[name] ??= Promise.all([
-    fetch(`cairn://tree/${name}.json`).then(r => r.json()),
-    fetch(`cairn://tree/${name}.webp`).then(r => r.blob()).then(createImageBitmap),
+export function sheet(name, ref = 'main') {
+  return sheets[`${ref}/${name}`] ??= Promise.all([
+    fetch(`cairn://tree/${ref}/${name}.json`).then(r => r.json()),
+    fetch(`cairn://tree/${ref}/${name}.webp`).then(r => r.blob()).then(createImageBitmap),
   ]).then(([{ frames }, image]) => ({ image, frames: Object.fromEntries(Object.entries(frames).map(([k, v]) => [k.slice(k.indexOf(':') + 1), v.frame])), full: Object.fromEntries(Object.entries(frames).map(([k, v]) => [k, v.frame])) }))
-    .catch(error => { delete sheets[name]; throw error })
+    .catch(error => { delete sheets[`${ref}/${name}`]; throw error })
 }
 const images = {}
 function itemImage(path, done) {
@@ -91,9 +91,9 @@ class TreeCanvas {
     this.width = this.canvas.clientWidth; this.height = this.canvas.clientHeight; this.ratio = ratio
     this.canvas.width = this.width * ratio; this.canvas.height = this.height * ratio
   }
-  async load(className) {
+  async load(className, ref) {
     const names = ['skills', 'skills-disabled', 'frame', 'jewel', 'mastery-effect-active', 'mastery-effect-disabled', 'group-background', 'background', `background-${className.toLowerCase()}`]
-    const loaded = await Promise.all(names.map(sheet))
+    const loaded = await Promise.all(names.map(n => sheet(n, ref)))
     this.sheets = Object.fromEntries(names.map((n, i) => [n.startsWith('background-') ? 'class' : n, loaded[i]]))
     this.draw()
   }
@@ -238,7 +238,7 @@ class TreeCanvas {
   }
 }
 
-export function TreeView({ map, className, view, onHover, onClick, ...props }) {
+export function TreeView({ map, className, version, view, onHover, onClick, ...props }) {
   const canvas = useRef()
   const tree = useRef()
   useEffect(() => {
@@ -246,7 +246,7 @@ export function TreeView({ map, className, view, onHover, onClick, ...props }) {
     if (view) view.current = own
     return () => own.destroy()
   }, [])
-  useEffect(() => { tree.current.load(className) }, [className])
+  useEffect(() => { tree.current.load(className, refOf(version)) }, [className, version])
   useEffect(() => { if (map) tree.current.set({ map, ...props }) })
   const drag = useRef(null)
   const place = e => { const box = canvas.current.getBoundingClientRect(); return [e.clientX - box.left, e.clientY - box.top] }
@@ -265,5 +265,7 @@ export function TreeView({ map, className, view, onHover, onClick, ...props }) {
     onPointerLeave=${() => onHover?.(null)}></canvas>`
 }
 
-let loaded
-export const treeData = () => loaded ??= call('tree').catch(error => { loaded = null; throw error })
+const REFS = { '0_4': '0.4.0', '0_5': '0.5.5' }
+export const refOf = version => REFS[version] ?? 'main'
+const loaded = {}
+export const treeData = version => loaded[refOf(version)] ??= call('tree', { version }).catch(error => { delete loaded[refOf(version)]; throw error })

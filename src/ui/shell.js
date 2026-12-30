@@ -1,6 +1,7 @@
 // The frame around every screen: the bar on top and the character on the left.
 import { html, set, useStore, state, go, change, call, edit, n, short, pct, signed, tone, Coin, artUrl, useEffect, useState } from './core.js'
 import { GemArt } from './item.js'
+import { warning } from './pobwords.js'
 import { t } from './i18n.js'
 
 const PAGES = ['character', 'tree', 'skills', 'upgrades', 'compare', 'market', 'codex', 'session']
@@ -40,13 +41,13 @@ function Portrait({ name, ascendancy }) {
   const file = `background-${(name ?? '').toLowerCase()}`
   useEffect(() => {
     let live = true
-    Promise.all([sheets[file] ??= fetch(`cairn://tree/${file}.json`).then(r => r.json()), call('tree')]).then(([sheet, tree]) => {
+    Promise.all([sheets[file] ??= fetch(`cairn://tree/main/${file}.json`).then(r => r.json()), call('tree')]).then(([sheet, tree]) => {
       const list = tree.classes.find(c => c.name === name)?.ascendancies ?? []
       const index = list.findIndex(a => a?.name === ascendancy) + 1
       const frame = (Object.entries(sheet.frames).find(([k]) => k.endsWith(`:Class${index}`)) ?? Object.entries(sheet.frames)[0])[1].frame
       const scale = 330 / frame.w
       const size = sheet.meta.size
-      if (live) setStyle({ backgroundImage: `url(cairn://tree/${file}.webp)`, backgroundSize: `${size.w * scale}px ${size.h * scale}px`, backgroundPosition: `${-frame.x * scale - 28}px ${-frame.y * scale - 62}px` })
+      if (live) setStyle({ backgroundImage: `url(cairn://tree/main/${file}.webp)`, backgroundSize: `${size.w * scale}px ${size.h * scale}px`, backgroundPosition: `${-frame.x * scale - 28}px ${-frame.y * scale - 62}px` })
     }, () => {})
     return () => { live = false }
   }, [name, ascendancy])
@@ -97,7 +98,8 @@ export function Rail() {
       </dl>
     </div>
     <div class="resists">${['Fire', 'Cold', 'Lightning', 'Chaos'].map(e => html`<div class=${(now[`${e}Resist`] ?? 0) < (e === 'Chaos' ? 0 : 75) ? 'low' : ''} style=${{ color: `var(--${e.toLowerCase()})` }}><b>${n(now[`${e}Resist`] ?? 0)}%</b><small>${now[`${e}ResistOverCap`] ? `+${n(now[`${e}ResistOverCap`])}` : e}</small></div>`)}</div>
-    ${s.warnings.length > 0 && html`<div class="warning">${s.warnings.map(w => html`<p>${w}</p>`)}</div>`}
+    ${!s.tree.latest && html`<div class="warning"><p>${t('oldTree')} ${s.tree.version.replace('_', '.')} <button onClick=${() => edit('modernize')}>${t('modernize')}</button></p></div>`}
+    ${s.warnings.length > 0 && html`<div class="warning">${s.warnings.map(w => html`<p>${warning(w)}</p>`)}</div>`}
     <div class="stats"><h3>${t('defence')}</h3>${DEFENCES.map(row => html`<${Row} row=${row} now=${now} base=${old} />`)}</div>
     <div class="stats offence"><h3>${t('offence')}</h3>${OFFENCE.map(row => html`<${Row} row=${row} now=${now} base=${old} />`)}</div>
     <div class="stats"><p><span>Str</span><b class=${now.ReqStr > now.Str ? 'down' : ''}>${n(now.Str)}</b><span>Dex</span><b class=${now.ReqDex > now.Dex ? 'down' : ''}>${n(now.Dex)}</b><span>Int</span><b class=${now.ReqInt > now.Int ? 'down' : ''}>${n(now.Int)}</b></p>

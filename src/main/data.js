@@ -2,14 +2,17 @@
 // GGG's passive tree export, and RePoE for item names, sizes and art.
 import { cached } from './store.js'
 
-const TREE = 'https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/main/'
+const TREE = 'https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/'
+// Builds of older patches keep the tree they were made on. GGG has no export older than 0.4.
+const REFS = { '0_4': '0.4.0', '0_5': '0.5.5' }
 const REPOE = 'https://repoe-fork.github.io/poe2/'
 const DAY = 86400
 
 // GGG marks its keywords as [Id|Text] or [Text].
 export const plain = text => String(text).replace(/\[(?:[^\]|]*\|)?([^\]]*)\]/g, '$1')
 
-export const tree = () => cached(`${TREE}data.json`, {
+export const treeRef = version => REFS[version] ?? 'main'
+export const tree = version => cached(`${TREE}${treeRef(version)}/data.json`, {
   ttl: DAY,
   keep(raw) {
     const nodes = {}
@@ -26,15 +29,16 @@ export const tree = () => cached(`${TREE}data.json`, {
       }
     }
     const groups = Object.fromEntries(Object.entries(raw.groups).map(([id, g]) => [id, [g.x, g.y]]))
-    const choices = Object.fromEntries(Object.values(raw.skillOverrides).map(o => [o.name, { icon: o.icon, stats: o.stats.map(plain) }]))
+    const choices = Object.fromEntries(Object.values(raw.skillOverrides ?? {}).map(o => [o.name, { icon: o.icon, stats: (o.stats ?? []).map(plain) }]))
     const classes = raw.classes.map(c => ({
       name: c.name, swaps: c.overridePairs ?? {},
       ascendancies: c.ascendancies.map(a => a && ({ id: a.id, name: a.name, x: a.offsetX, y: a.offsetY, swaps: Array.isArray(a.overridePairs) ? {} : a.overridePairs ?? {} })),
     }))
-    return { nodes, groups, choices, classes, box: [raw.min_x, raw.min_y, raw.max_x, raw.max_y] }
+    return { nodes, groups, choices, classes }
   },
 })
-export const treeAsset = name => cached(`${TREE}assets/${name}`, { ttl: DAY * 7, raw: true })
+// path: <ref>/<file>
+export const treeAsset = path => cached(`${TREE}${path.replace('/', '/assets/')}`, { ttl: DAY * 7, raw: true })
 
 const webp = dds => dds?.replace(/\.dds$/, '.webp')
 

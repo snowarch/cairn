@@ -25,7 +25,7 @@ export function Character() {
   const { build, slot } = useStore()
   const { items } = build.snapshot
   const hasSwap = items.some(i => i.slot.endsWith('Swap') && i.item)
-  const [swap, setSwap] = useState(false)
+  const [swap, setSwap] = useState(build.snapshot.weaponSet === 2 || (hasSwap && !items.some(i => /^Weapon \d$/.test(i.slot) && i.item)))
   const weights = useLoad(() => engine('weights'), [build.revision])
   const bySlot = Object.fromEntries((weights.data ?? []).map(w => [w.slot, w]))
   const shown = items.filter(i => {
@@ -34,7 +34,6 @@ export function Character() {
   })
   const chosen = items.find(i => i.slot === slot) ?? items.find(i => i.slot === 'Body Armour' && i.item) ?? items.find(i => i.item)
   const jewels = items.filter(i => i.node && i.item)
-  const ranked = items.filter(i => i.item && bySlot[i.slot]).sort((a, b) => total(bySlot[a.slot]) - total(bySlot[b.slot]))
   const pick = entry => set({ slot: entry.slot })
   return html`<div class="page split">
     <div style="display:grid;gap:26px">
@@ -46,15 +45,22 @@ export function Character() {
         ${hasSwap && html`<div class="swap" style=${{ left: `${U * 2.2}px`, top: 0 }}>${['I', 'II'].map((l, i) => html`<button class=${swap === !!i ? 'on' : ''} onClick=${() => setSwap(!!i)}>${l}</button>`)}</div>`}
       </div>
       ${jewels.length > 0 && html`<section><${Heading}>${t('jewels')}<//><div class="jewels" style="margin-top:12px">${jewels.map(j => html`<${Slot} key=${j.slot} entry=${j} on=${j === chosen} onClick=${() => pick(j)} />`)}</div></section>`}
-      <section>
-        <${Heading}>${t('worth')}<//>
-        ${weights.error ? html`<${Failure} error=${weights.error} />` : !weights.data ? html`<${Busy} />` : html`<div class="worth">
-          ${ranked.map(entry => html`<button key=${entry.slot} onClick=${() => pick(entry)}><span style=${{ color: `var(--${rarityOf(entry.item)})` }}>${entry.item.title ?? entry.item.name}</span>
-            <span class="label">${gives(bySlot[entry.slot].dmgPct)}<small> ${t('damage').toLowerCase()}</small></span><span class="label">${gives(bySlot[entry.slot].ehpPct)}<small> ${t('life').toLowerCase()}</small></span></button>`)}</div>`}
-      </section>
+      <${Worth} onPick=${pick} />
     </div>
     <aside>${chosen?.item ? html`<${ItemCard} item=${chosen.item}><${Actions} entry=${chosen} weight=${bySlot[chosen.slot]} /><//>` : chosen && html`<${EmptySlot} entry=${chosen} />`}</aside>
   </div>`
+}
+// The pieces that give the least come first: that is where a better one shows most.
+export function Worth({ onPick }) {
+  const { build } = useStore()
+  const weights = useLoad(() => engine('weights'), [build.revision])
+  if (weights.error) return html`<${Failure} error=${weights.error} />`
+  if (!weights.data) return html`<${Busy} />`
+  const items = Object.fromEntries(build.snapshot.items.map(i => [i.slot, i]))
+  const ranked = weights.data.filter(w => items[w.slot]?.item).sort((a, b) => total(a) - total(b))
+  return html`<section><${Heading}>${t('worth')}<//><div class="worth">${ranked.map(w => html`<button key=${w.slot} onClick=${() => onPick(items[w.slot])}>
+    <span style=${{ color: `var(--${rarityOf(items[w.slot].item)})` }}>${items[w.slot].item.title ?? items[w.slot].item.name}</span>
+    <span class="label">${gives(w.dmgPct)}<small> ${t('damage').toLowerCase()}</small></span><span class="label">${gives(w.ehpPct)}<small> ${t('life').toLowerCase()}</small></span></button>`)}</div></section>`
 }
 // Without the piece the build loses this much: that is what it gives.
 const gain = v => v == null ? null : v <= -99.9 ? 100 : (100 / (100 + v) - 1) * 100

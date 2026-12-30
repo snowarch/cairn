@@ -35,22 +35,28 @@ export function readLimits(headers) {
     used: names.flatMap(n => parse(`x-rate-limit-${n}-state`)),
   }
 }
+// Counts what other tools spent of the same allowance, each hit as recent as its window allows.
+export function absorb(sent, used, now) {
+  const all = [...sent]
+  let inner = 0
+  for (const [hits, seconds] of [...used].sort((a, b) => a[1] - b[1])) {
+    for (let i = all.filter(t => now - t < seconds * 1000).length; i < hits; i++) all.push(now - inner * 1000 - 1)
+    inner = seconds
+  }
+  return all.sort((a, b) => a - b)
+}
 async function ask(kind, url, options) {
   const limit = await turn(kind)
   const note = headers => {
     const { rules, used } = readLimits(headers)
     if (rules.length) limit.rules = rules
-    const now = Date.now()
-    for (const [hits, seconds, penalty] of used) {
-      const known = limit.sent.filter(t => now - t < seconds * 1000).length
-      for (let i = known; i < hits; i++) limit.sent.unshift(now - 1)
-      if (penalty) limit.until = Math.max(limit.until, now + penalty * 1000)
-    }
-    limit.sent.sort((a, b) => a - b)
+    limit.sent = absorb(limit.sent, used, Date.now())
+    for (const [, , penalty] of used) if (penalty) limit.until = Math.max(limit.until, Date.now() + penalty * 1000)
   }
   const response = await fetchRaw(url, options)
   note(response.headers)
   if (response.status === 429) {
+    console.error('trade limit', kind, response.headers.get('x-rate-limit-ip'), response.headers.get('x-rate-limit-ip-state'), response.headers.get('retry-after'))
     limit.until = Date.now() + (Number(response.headers.get('retry-after')) || 60) * 1000
     const error = new Error('limit'); error.until = limit.until; throw error
   }
@@ -77,6 +83,35 @@ export async function offers(searchId, ids) {
   for (let i = 0; i < ids.length; i += 10) {
     const { result } = await ask('fetch', `${SITE}/api/trade2/fetch/${ids.slice(i, i + 10).join(',')}?query=${searchId}&realm=poe2`)
     for (const entry of result) if (entry?.item) out.push(offer(entry))
+  }
+  return out
+}
+
+// Pieces with the modifiers that count most: the cheapest, the dearest within the price, and the best rolls of the first one.
+let width = 8
+export async function candidates(league, filters, status, mods, { light, must = [] } = {}) {
+  const explicit = mods.filter(m => m.id.startsWith('explicit.') && m.gain > 0)
+  const ask = (size, min, sort) => search(league, {
+    query: { status: { option: status }, filters, stats: [{ type: 'count', value: { min: Math.min(min, size) }, filters: explicit.slice(0, size).map(m => ({ id: m.id, value: { min: Math.floor(m.gain / m.weight * 0.6 * 100) / 100 } })) }, ...(must.length ? [{ type: 'and', filters: must.map(id => ({ id })) }] : [])] }, sort,
+  })
+  const attempt = async (min, sort) => {
+    for (;;) {
+      try { return await ask(Math.min(width, explicit.length), min, sort) } catch (error) {
+        if (!/complex/i.test(error.message) || width <= 3) throw error
+        width--
+      }
+    }
+  }
+  if (!explicit.length) return []
+  let min = 4, first
+  do first = await attempt(--min, { price: light ? 'desc' : 'asc' }); while (first.total < 5 && min > 1)
+  const rest = !light && first.total > 20 ? [await attempt(min, { price: 'desc' }), await attempt(min, { [`stat.${explicit[0].id}`]: 'desc' })] : []
+  const seen = new Set()
+  const out = []
+  for (const found of [first, ...rest]) {
+    const ids = found.ids.slice(0, 20).filter(id => !seen.has(id))
+    for (const id of ids) seen.add(id)
+    out.push(...await offers(found.id, ids))
   }
   return out
 }
@@ -147,6 +182,14 @@ const names = () => cached(`${SITE}/api/trade2/data/static`, {
 })
 export const currencyNames = names
 
+// The words of the site for the modifiers of a search, and a typical roll.
+export async function describeStats(mods) {
+  const all = await stats().catch(() => ({}))
+  const text = {}
+  for (const list of Object.values(all)) for (const [words, id] of Object.entries(list)) text[id] ??= words
+  return mods.map(m => ({ ...m, text: text[m.id] ?? m.id, typical: m.weight ? Math.round(m.gain / m.weight * 10) / 10 : null }))
+}
+
 const OPPOSITE = [['reduced', 'increased'], ['less', 'more']]
 export function findStat(all, mod, local) {
   const value = [...mod.text.matchAll(/[+-]?\d+(?:\.\d+)?/g)].map(m => Number(m[0]))
@@ -163,6 +206,11 @@ export function findStat(all, mod, local) {
     }
   }
   return null
+}
+
+export async function statsOf(mods) {
+  const all = await stats()
+  return mods.map(m => findStat(all, m)?.id).filter(Boolean)
 }
 
 const RESIST = /^\+?(\d+)% to (?:(Fire|Cold|Lightning) and (Fire|Cold|Lightning) Resistances|(Fire|Cold|Lightning|all Elemental) Resistances?)$/

@@ -97,15 +97,35 @@ export class Session {
   }
 }
 
+// Whose log it is only shows when a character gains a level: looks for the last time, from the end back.
+async function lastLevel(path, size) {
+  const handle = await open(path)
+  try {
+    const step = 16e6
+    for (let end = size; end > 0; end -= step) {
+      const from = Math.max(0, end - step - 400)
+      const buffer = Buffer.alloc(end - from)
+      await handle.read(buffer, 0, buffer.length, from)
+      const at = buffer.lastIndexOf(') is now level ')
+      if (at < 0) continue
+      const line = buffer.toString('utf8', buffer.lastIndexOf('\n', at) + 1, buffer.indexOf('\n', at)).trim()
+      const event = parse(line)
+      if (event) return event
+    }
+  } finally { await handle.close() }
+  return null
+}
+
 // Reads the end of the log, then what the game adds. Nothing else of the game is touched.
 export class Log {
   #position = 0; #rest = ''; #timer
-  constructor(onEvents) { this.onEvents = onEvents }
+  constructor(onEvents, onName = () => {}) { this.onEvents = onEvents; this.onName = onName }
   async start(path, tail = 24e6) {
     this.stop()
     this.path = path
     const { size } = await stat(path)
     this.#position = Math.max(0, size - tail)
+    this.onName(await lastLevel(path, size))
     await this.#read(true)
     this.#timer = setInterval(() => this.#read(false).catch(() => {}), 1500)
   }

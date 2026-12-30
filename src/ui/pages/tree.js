@@ -1,7 +1,8 @@
 // The passive tree of the build: taking and refunding points with the result measured before the click.
-import { html, useStore, useLoad, useState, useEffect, useMemo, useRef, engine, edit, set, pct, n, Tabs, Heading, Delta, Busy, tone, signed } from '../core.js'
+import { html, useStore, useLoad, useState, useEffect, useMemo, useRef, engine, edit, set, pct, n, Tabs, Heading, Busy, Failure, tone, signed } from '../core.js'
 import { TreeView, treeData, layout, sheet } from '../treeview.js'
 import { artOf } from '../item.js'
+import { statName } from '../pobwords.js'
 import { t } from '../i18n.js'
 
 const ATTRIBUTES = ['Strength', 'Dexterity', 'Intelligence']
@@ -15,14 +16,16 @@ export const Sprite = ({ node, size = 34 }) => {
       const f = s.full[`notableActive:${node.icon}`] ?? s.full[`keystoneActive:${node.icon}`] ?? s.full[`normalActive:${node.icon}`]
       if (!f || !live) return
       const k = size / f.w
-      setStyle({ width: `${size}px`, height: `${size}px`, backgroundImage: 'url(cairn://tree/skills.webp)', backgroundSize: `${s.image.width * k}px`, backgroundPosition: `${-f.x * k}px ${-f.y * k}px` })
+      setStyle({ width: `${size}px`, height: `${size}px`, backgroundImage: 'url(cairn://tree/main/skills.webp)', backgroundSize: `${s.image.width * k}px`, backgroundPosition: `${-f.x * k}px ${-f.y * k}px` })
     })
     return () => { live = false }
   }, [node.icon])
   return html`<span class="sprite" style=${style ?? { width: `${size}px`, height: `${size}px` }} />`
 }
 
-export const Changes = ({ list, limit = 12 }) => html`<div class="changes">${list.slice(0, limit).map(c => html`<p><span>${c.label}</span><b class=${c.good ? 'up' : 'down'}>${c.pct != null ? `${pct(c.pct)}` : signed(c.diff, 1)}</b></p>`)}</div>`
+export const Changes = ({ list, limit = 12 }) => html`<div class="changes">${list.slice(0, limit).map(c => html`<p><span>${statName(c)}</span><b class=${c.good ? 'up' : 'down'}>${c.pct != null ? `${pct(c.pct)}` : signed(c.diff, 1)}</b></p>`)}</div>`
+
+const Both = ({ v }) => html`<span class=${tone(v.dmgPct ?? 0)}>${pct(v.dmgPct ?? 0)}</span> <small>${t('damage').toLowerCase()}</small> <span class=${tone(v.ehpPct ?? 0)}>${pct(v.ehpPct ?? 0)}</span> <small>${t('life').toLowerCase()}</small>`
 
 export function NodeCard({ node, info, choice }) {
   const kind = { keystone: 'unique', notable: 'rare', jewel: 'magic' }[node.type] ?? 'normal'
@@ -31,7 +34,8 @@ export function NodeCard({ node, info, choice }) {
     ${(choice ? [`+5 to ${choice}`] : node.stats).length > 0 && html`<section>${(choice ? [`+5 to ${choice}`] : node.stats).map(s => html`<p class="mod">${s}</p>`)}</section>`}
     ${node.gem && html`<section><p class="property"><b style="color:var(--gem)">${node.gem}</b></p></section>`}
     ${info?.path?.length > 0 && html`<section class="changes">
-      <p><span>${info.alloc ? t('refund') : t('take')}</span><b>${info.path.length} ${t('points')}</b></p>
+      ${info.own && html`<p><span>${t('thisOne')}</span><b><${Both} v=${info.own} /></b></p>`}
+      <p><span>${info.alloc ? t('refund') : info.own ? t('withPath') : t('take')}</span><b>${info.path.length} ${t(info.path.length === 1 ? 'point' : 'points')}</b></p>
       <${Changes} list=${info.changes} /></section>`}
   </article>`
 }
@@ -40,7 +44,7 @@ export function Tree() {
   const { build, slot } = useStore()
   const { snapshot } = build
   const { tree, items } = snapshot
-  const data = useLoad(treeData, [])
+  const data = useLoad(() => treeData(tree.version), [tree.version])
   const map = useMemo(() => data.data && layout(data.data, snapshot.class, snapshot.ascendancy), [data.data, snapshot.class, snapshot.ascendancy])
   const allocated = useMemo(() => new Set(tree.nodes), [tree])
   const [heat, setHeat] = useState('none')
@@ -85,9 +89,10 @@ export function Tree() {
 
   const { points } = tree
   return html`<div class="tree">
-    <${TreeView} view=${view} map=${map} className=${snapshot.class} inset=${320} allocated=${allocated} heat=${glow} matches=${matches} path=${info?.path} jewels=${jewels}
+    <${TreeView} view=${view} map=${map} className=${snapshot.class} version=${tree.version} inset=${320} allocated=${allocated} heat=${glow} matches=${matches} path=${info?.path} jewels=${jewels}
       choices=${tree.choices} choiceData=${data.data?.choices} sets=${tree.sets} hover=${hover?.node}
       onHover=${(node, e) => setHover(old => node ? (old?.node === node ? old : { node, x: e.clientX, y: e.clientY }) : null)} onClick=${click} />
+    ${!map && html`<div class="center">${data.error ? html`<${Failure} error=${data.error} />` : html`<${Busy} />`}</div>`}
     <div class="float bar">
       <input type="search" placeholder=${t('findNode')} value=${query} onInput=${e => setQuery(e.target.value)} style="width:190px" />
       <${Tabs} value=${heat} options=${[['none', t('none')], ['damage', t('damage')], ['TotalEHP', t('defence')]]} onChange=${setHeat} />

@@ -152,6 +152,10 @@ local function describe(item, full)
 	elseif charm then
 		t.flask = { duration = num(charm.duration), max = num(charm.chargesMax), used = num(charm.chargesUsed) }
 	end
+	for _, skill in ipairs(item.grantedSkills or {}) do
+		local effect = data.skills[skill.skillId]
+		if effect then t.grants = t.grants or array {}; insert(t.grants, plain(effect.name)) end
+	end
 	if full then t.raw = item:BuildRaw() end
 	return t
 end
@@ -199,7 +203,7 @@ local function gems()
 	for index, group in ipairs(b.skillsTab.socketGroupList) do
 		local g = {
 			index = index, label = plain(group.label), enabled = group.enabled ~= false, main = index == b.mainSocketGroup,
-			full = group.includeInFullDPS or nil, slot = group.slot, fromItem = group.sourceItem and plain(group.sourceItem.name) or nil,
+			full = group.includeInFullDPS or nil, slot = group.slot, fromItem = group.sourceItem and plain(group.sourceItem.title or group.sourceItem.name) or nil, itemId = group.sourceItem and group.sourceItem.id,
 			fromTree = group.sourceNode and plain(group.sourceNode.name) or nil, set = group.usingSkillSet, gems = array {}, skills = array {},
 			active = group.mainActiveSkill or 1,
 		}
@@ -228,7 +232,7 @@ local function tree()
 	local b = build()
 	local spec = b.spec
 	local t = {
-		version = spec.treeVersion, class = spec.curClassId, base = spec.curClassName, ascendancy = spec.curAscendClassName,
+		version = spec.treeVersion, latest = spec.treeVersion == latestTreeVersion, class = spec.curClassId, base = spec.curClassName, ascendancy = spec.curAscendClassName,
 		nodes = array {}, sets = object {}, choices = object {}, jewels = object {}, granted = array {},
 	}
 	for id, node in pairs(spec.allocNodes) do
@@ -275,7 +279,7 @@ local function snapshot()
 	local asc = b.spec.curAscendClassName
 	return {
 		name = b.buildName, level = b.characterLevel, class = b.spec.curClassName, ascendancy = asc ~= "None" and asc or nil,
-		stats = numbers(b.calcsTab.mainOutput), skill = main and plain(main.activeEffect.grantedEffect.name),
+		weaponSet = env.weaponSet or 1, stats = numbers(b.calcsTab.mainOutput), skill = main and plain(main.activeEffect.grantedEffect.name),
 		skillGem = main and main.activeEffect.gemData and main.activeEffect.gemData.gameId,
 		items = worn(), groups = gems(), tree = tree(), sets = sets(), warnings = warnings,
 	}
@@ -298,11 +302,12 @@ function api.open(p)
 		import.ImportSkills(b.skillsTab, b.skillsTab.skillSets[b.skillsTab.activeSkillSetId], plan)
 		b = rebuild()
 	end
-	-- Builds often leave a utility skill selected: take the one that hits hardest.
-	if damage(b.calcsTab.mainOutput) == 0 then
+	-- Builds often leave a utility skill or the plain attack selected: take the one that hits hardest.
+	local main = b.skillsTab.socketGroupList[b.mainSocketGroup]
+	if damage(b.calcsTab.mainOutput) == 0 or main and main.source == "Default Attack" then
 		local best, index = 0, b.mainSocketGroup
 		for i, group in ipairs(b.skillsTab.socketGroupList) do
-			if group.enabled ~= false then
+			if group.enabled ~= false and group.source ~= "Default Attack" then
 				b.mainSocketGroup = i
 				rebuild()
 				local d = damage(b.calcsTab.mainOutput)
@@ -364,21 +369,63 @@ function api.skills()
 	return list
 end
 
+-- PoB tries an item on without touching the skills that items grant: the ones the old piece gives would
+-- stay, and with them the damage. Here they leave with it, or take the level the new piece gives them.
+local function tryOn(calc, slot, item)
+	local b = build()
+	local old = b.itemsTab.items[slot.selItemId]
+	local given, undo, lost = {}, {}, nil
+	for _, skill in ipairs(item and item.grantedSkills or {}) do given[skill.skillId] = skill.level end
+	for i, group in ipairs(b.skillsTab.socketGroupList) do
+		if old and group.sourceItem == old and group.gemList[1] then
+			local gem = group.gemList[1]
+			local level = given[gem.skillId]
+			insert(undo, { group = group, gem = gem, enabled = group.enabled, level = gem.level })
+			if level then gem.level = level
+			else
+				group.enabled = false
+				if i == b.mainSocketGroup then
+					local effect = gem.grantedEffect or data.skills[gem.skillId]
+					lost = plain(effect and effect.name or gem.nameSpec)
+				end
+			end
+		end
+	end
+	local ok, out = pcall(calc, { repSlotName = slot.slotName, repItem = item })
+	for _, u in ipairs(undo) do u.group.enabled, u.gem.level = u.enabled, u.level end
+	if not ok then error(out, 0) end
+	return out, lost
+end
+-- Without the skill the build is measured by there is no damage left to compare.
+local function judge(base, out, lost)
+	local v = verdict(base, out)
+	if lost then v.lost, v.dmg, v.dmgPct = lost, num(-damage(base)), -100 end
+	return v
+end
+
 function api.item(p) return describe(p.raw and parse(p.raw) or build().itemsTab.items[p.id], true) end
 
 -- What changes when an item takes the place of the one worn, in every slot it fits.
 function api.compare(p)
 	local b = build()
 	local item = p.raw and parse(p.raw) or b.itemsTab.items[p.id]
+	if p.unique then
+		while main.uniqueDB.loading do host.frame() end
+		for _, unique in pairs(main.uniqueDB.list) do
+			if unique.title == p.unique and (not item or unique.baseName == p.base) then item = unique end
+		end
+	end
+	if not item then error("item", 0) end
 	local calc, base = b.calcsTab:GetMiscCalculator()
 	local result = { item = describe(item, true), slots = array {} }
 	local use = item.base.flask and { toggleFlask = item } or item.base.charm and { toggleCharm = item }
 	for _, slot in ipairs(slotsFor(item)) do
 		if not p.slot or p.slot == slot.slotName then
-			local out = calc(use or { repSlotName = slot.slotName, repItem = item })
+			local out, lost
+			if use then out = calc(use) else out, lost = tryOn(calc, slot, item) end
 			insert(result.slots, {
 				slot = slot.slotName, label = plain(slot.label), worn = describe(b.itemsTab.items[slot.selItemId]),
-				verdict = verdict(base, out), changes = changes(base, out),
+				verdict = judge(base, out, lost), changes = changes(base, out),
 			})
 			if use then break end
 		end
@@ -396,9 +443,9 @@ function api.rate(p)
 		local best = false
 		for _, slot in ipairs(ok and slotsFor(item) or {}) do
 			if not p.slot or p.slot == slot.slotName then
-				local done, out = pcall(calc, { repSlotName = slot.slotName, repItem = item })
+				local done, out, lost = pcall(tryOn, calc, slot, item)
 				if done then
-					local v = verdict(base, out)
+					local v = judge(base, out, lost)
 					v.slot = slot.slotName
 					v.capped = (out.FireResist or 0) >= (base.FireResist or 0) and (out.ColdResist or 0) >= (base.ColdResist or 0) and (out.LightningResist or 0) >= (base.LightningResist or 0)
 					v.usable = (out.ReqStr or 0) <= (out.Str or 0) and (out.ReqDex or 0) <= (out.Dex or 0) and (out.ReqInt or 0) <= (out.Int or 0)
@@ -434,9 +481,9 @@ function api.weights()
 	for _, slot in ipairs(b.itemsTab.orderedSlots) do
 		local item = b.itemsTab.items[slot.selItemId]
 		if item and not slot.inactive and not item.base.flask and not item.base.charm and (not slot.nodeId or b.spec.allocNodes[slot.nodeId]) then
-			local ok, out = pcall(calc, { repSlotName = slot.slotName, repItem = nil })
+			local ok, out, lost = pcall(tryOn, calc, slot, nil)
 			if ok then
-				local v = verdict(base, out)
+				local v = judge(base, out, lost)
 				v.slot = slot.slotName
 				insert(list, v)
 			end
@@ -459,7 +506,13 @@ function api.node(p)
 	if #path == 0 then return { path = path } end
 	local calc, base = b.calcsTab:GetMiscCalculator()
 	local out = calc(node.alloc and { removeNodes = list } or { addNodes = list })
-	return { path = path, alloc = node.alloc or false, verdict = verdict(base, out), changes = changes(base, out) }
+	-- The node on its own, apart from what the passives on the way give.
+	local own
+	if not node.alloc and #path > 1 then
+		list[node] = nil
+		own = verdict(calc({ addNodes = list }), out)
+	end
+	return { path = path, alloc = node.alloc or false, verdict = verdict(base, out), own = own, changes = changes(base, out) }
 end
 
 function api.allocate(p)
@@ -503,6 +556,13 @@ function api.retree(p)
 	end
 	spec:BuildAllDependsAndPaths()
 	b.itemsTab:PopulateSlots()
+	rebuild()
+	return snapshot()
+end
+
+-- Moves passives saved on the tree of an older patch to the current one, as far as they still exist.
+function api.modernize()
+	build().treeTab:ConvertAllToVersion(latestTreeVersion)
 	rebuild()
 	return snapshot()
 end

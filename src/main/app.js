@@ -42,6 +42,7 @@ export function createApp(emit = () => {}) {
   async function show(id, name, source, { xml, file }, base) {
     const snapshot = await live.call('open', { name, xml: xml ?? EMPTY, file })
     const current = (await live.call('xml')).xml
+    name ||= snapshot.ascendancy ?? snapshot.class
     build = { id, name, source, xml: current, base: base ?? current, snapshot, baseSnapshot: snapshot, past: [], future: [] }
     if (base && base !== xml) {
       build.baseSnapshot = await jobs.call('open', { name, xml: base })
@@ -104,13 +105,13 @@ export function createApp(emit = () => {}) {
       if (add.size + remove.size) emit('build', await settle(await live.call('retree', { add: [...add], remove: [...remove] })))
     }
     emit('session', await api.session())
-  })
+  }, last => { if (last) session.add(last) })
   let idIndex
   const passiveIds = async () => idIndex ??= Object.fromEntries(Object.entries((await data.tree()).nodes).map(([id, n]) => [n.id, +id]))
 
   /* ------------------------------------------------------------------ api */
 
-  const EDITS = new Set(['set', 'equip', 'allocate', 'retree', 'class', 'gem'])
+  const EDITS = new Set(['set', 'equip', 'allocate', 'retree', 'modernize', 'class', 'gem'])
   const MEASURES = new Set(['skills', 'weights', 'power', 'supports', 'rate'])
   const READS = new Set(['item', 'compare', 'node', 'gemdetail'])
 
@@ -137,7 +138,9 @@ export function createApp(emit = () => {}) {
     },
     async import({ text, path, name, into }) {
       const found = path ? await builds.readFrom(path) : await builds.read(text)
-      const old = into && (await builds.list()).find(b => b.id === into)
+      // The same link or file again is the same character, newer.
+      const same = b => found.source && b.source && (b.source.url ?? b.source.path) === (found.source.url ?? found.source.path)
+      const old = (await builds.list()).find(b => into ? b.id === into : same(b))
       const title = old?.name ?? name ?? found.name ?? nameOf(found) ?? ''
       return show(old?.id ?? randomUUID().slice(0, 8), title, found.source ?? old?.source ?? null, found)
     },
@@ -159,7 +162,13 @@ export function createApp(emit = () => {}) {
       return view()
     },
     async rename({ id, name }) { if (build?.id === id) build.name = name; return builds.rename(id, name) },
-    async remove({ id }) { await builds.remove(`${id}.base`); return builds.remove(id) },
+    async remove({ id }) {
+      const entry = (await builds.list()).find(b => b.id === id)
+      const [xml, base] = [await builds.load(id), await builds.load(`${id}.base`).catch(() => null)]
+      await builds.remove(`${id}.base`)
+      return { list: await builds.remove(id), removed: { entry, xml, base } }
+    },
+    async restore({ entry, xml, base }) { if (base) await save(inData('builds', `${entry.id}.base.xml`), base); return builds.store(entry, xml) },
     async duplicate() {
       const names = (await builds.list()).map(b => b.name)
       const stem = build.name.replace(/ \d+$/, '')
@@ -194,9 +203,13 @@ export function createApp(emit = () => {}) {
       return result.sections
     },
 
-    tree: () => data.tree(),
+    tree: ({ version } = {}) => data.tree(version),
     art: () => data.artIndex(),
     keywords: () => data.keywords(),
+    async gem(params) {
+      if (build) return live.call('gemdetail', params)
+      return alone(async () => { await jobs.call('open', { name: '', xml: EMPTY }); return jobs.call('gemdetail', params) })
+    },
     async library() {
       const path = inData('cache', `library-${await installedVersion()}.json`)
       const known = await readJson(path)
@@ -211,25 +224,27 @@ export function createApp(emit = () => {}) {
     async uniques() { return market.uniques(await league()) },
     async rates() { return market.rates(await league()) },
 
-    // What to buy for a slot, up to a price in Exalted Orbs: PoB weighs every modifier, the site searches, and each result is tried on the build.
-    async upgrades({ slot, price, status = 'securable', here }, progress) {
+    // What to buy for a slot, up to a price in Exalted Orbs. PoB weighs every modifier for this build; the site
+    // finds pieces that have the ones that count, and each of them is then tried on.
+    async upgrades({ slot, price, status = 'securable', here, light }, progress) {
       const { damageWeight, defenceWeight } = getSettings()
-      const { query, mods } = await measure('search', { slot, damage: damageWeight, defence: defenceWeight }, () => progress?.('weigh'))
-      const search = { query, sort: { 'statgroup.0': 'desc' } }
-      query.status = { option: status }
-      if (query.filters.misc_filters) query.filters.misc_filters = { filters: { mirrored: { option: 'false' } } }
-      if (price) query.filters.trade_filters = { filters: { price: { max: price } } }
+      const { query, mods } = await measure('search', { slot, damage: damageWeight, defence: defenceWeight }, () => progress?.('weighing'))
       const where = await league()
-      if (!here) return { link: trade.link(where, search), mods }
-      progress?.('search')
-      const found = await trade.search(where, search)
-      const list = await trade.offers(found.id, found.ids.slice(0, 30))
-      progress?.('rate')
-      const verdicts = await measure('rate', { items: list.map(o => o.raw), slot })
-      return { link: found.link, total: found.total, mods, offers: await priced(where, list.map((o, i) => ({ ...o, verdict: verdicts[i] || null }))) }
+      query.status = { option: status }
+      delete query.filters.misc_filters
+      if (price) query.filters.trade_filters = { filters: { price: { max: price } } }
+      // With an account signed in the site takes the whole weighted search; without one, only a few filters.
+      const whole = trade.link(where, { query, sort: { 'statgroup.0': 'desc' } })
+      const worth = await trade.describeStats(mods)
+      if (!here) return { link: whole, mods: worth }
+      progress?.('searching')
+      const found = await trade.candidates(where, query.filters, status, mods, { light, must: await granting(slot) })
+      progress?.('rating')
+      const verdicts = found.length ? await measure('rate', { items: found.map(o => o.raw), slot }) : []
+      return { link: whole, mods: worth, offers: await priced(where, found.map((o, i) => ({ ...o, verdict: verdicts[i] || null })).filter(o => o.verdict)) }
     },
-    async similar({ raw, share = 0.8 }) {
-      const item = await live.call('item', { raw })
+    async similar({ raw, item, share = 0.8 }) {
+      item ??= await live.call('item', { raw })
       const filters = await trade.filtersFor(item)
       for (const f of filters) if (f.value !== undefined) f.min = Math.abs(f.value) < 5 ? f.value : Math.floor(f.value * share)
       return trade.link(await league(), trade.itemQuery(item, filters, { count: Math.max(2, Math.ceil(filters.filter(f => f.on).length * 0.7)) }))
@@ -260,6 +275,7 @@ export function createApp(emit = () => {}) {
       const found = await trade.search(where, query)
       return { link: found.link, total: found.total, offers: await priced(where, await trade.offers(found.id, found.ids.slice(0, 10))) }
     },
+    async uniqueLink({ name, base }) { return trade.link(await league(), trade.itemQuery({ rarity: 'UNIQUE', title: name, base })) },
     async offerLink({ offer }) { return trade.link(await league(), trade.exact(offer)) },
 
     // Another build, to see what separates it from this one and what each part of it would do here.
@@ -282,6 +298,15 @@ export function createApp(emit = () => {}) {
       const s = session.view()
       return { ...s, areas: s.areas.map(a => ({ ...a, name: names[a.id] ?? a.id })) }
     },
+  }
+
+  // When the piece worn gives the skill the build is measured by, whatever takes its place has to give it too.
+  async function granting(slot) {
+    const { items, groups, skill } = build.snapshot
+    const main = groups.find(g => g.main)
+    const worn = items.find(i => i.slot === slot)?.item
+    if (!worn || main?.itemId !== worn.id) return []
+    return trade.statsOf(worn.mods.filter(m => m.text.includes(skill)))
   }
 
   async function priced(where, list) {

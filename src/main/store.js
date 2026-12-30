@@ -27,7 +27,7 @@ export async function readJson(path, fallback) {
 }
 
 /* Settings: a flat object, only what differs from the defaults is written. */
-const DEFAULTS = { language: 'en', league: null, trade: null, logPath: null, pobDir: null, liveTree: true, damageWeight: 1, defenceWeight: 0.5 }
+const DEFAULTS = { language: /^es/i.test(Intl.DateTimeFormat().resolvedOptions().locale) ? 'es' : 'en', league: null, trade: null, logPath: null, pobDir: null, liveTree: true, damageWeight: 1, defenceWeight: 0.5 }
 const settingsPath = inData('settings.json')
 let settings = { ...DEFAULTS }
 try { settings = { ...DEFAULTS, ...JSON.parse(readFileSync(settingsPath, 'utf8')) } } catch {}
