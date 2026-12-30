@@ -31,7 +31,7 @@ export function say(text, action) {
   set({ notice })
   setTimeout(() => { if (state.notice === notice) set({ notice: null }) }, action ? 12000 : 3500)
 }
-export const explain = error => error.until ? `${t('limitUntil')} ${Math.ceil((error.until - Date.now()) / 1000)} s`
+export const explain = error => error.until ? `${t('limitUntil')} ${new Date(error.until).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })}`
   : error.message === 'import' ? t('cantRead') : error.message === 'ninja' ? t('ninja') : /luajit/.test(error.message) ? t('needsLuajit') : /fetch failed|ENOTFOUND|ECONN|timeout/i.test(error.message) ? t('offline') : error.message.split('\n')[0]
 
 // Work that changes the build: the answer is the build as it ends up.

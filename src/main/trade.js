@@ -14,7 +14,7 @@ const limitsPath = inData('cache', 'trade-limits.json')
 const limits = await readJson(limitsPath, {})
 // Besides the limits it declares, the site closes the door for ten minutes, browser included, to whoever asks too
 // much in a minute. It does not say how much that is: this stays well under what was seen to be too much.
-const PACE = [[15, 60]]
+const PACE = [[8, 15], [15, 60]]
 export function waitFor(limit, now) {
   let wait = limit.until - now
   for (const [hits, seconds] of limit.rules) {
@@ -124,7 +124,7 @@ export async function candidates(league, filters, status, mods, { light, must = 
   for (const { id: search, ids: all } of found) {
     const ids = all.slice(0, 20).filter(id => !seen.has(id))
     for (const id of ids) seen.add(id)
-    out.push(...await offers(search, ids))
+    try { out.push(...await offers(search, ids)) } catch (error) { if (!out.length) throw error; out.until = error.until; break }
   }
   return out
 }

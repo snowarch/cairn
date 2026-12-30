@@ -43,7 +43,7 @@ const words = {
   // settings
   language: ['Language', 'Idioma'], league: ['League', 'Liga'], automatic: ['Automatic', 'Automática'], pobFolder: ['PoB builds folder', 'Carpeta de builds de PoB'], gameLog: ['Game log', 'Log del juego'], choose: ['Choose', 'Elegir'], engine: ['Path of Building', 'Path of Building'], checkUpdate: ['Look for updates', 'Buscar actualización'], upToDate: ['Up to date', 'Al día'], found: ['Found', 'Encontrado'], sources: ['Path of Building Community, GGG, RePoE, poe2scout', 'Path of Building Community, GGG, RePoE, poe2scout'],
   // states
-  downloading: ['Getting Path of Building', 'Bajando Path of Building'], loading: ['Loading', 'Cargando'], retry: ['Try again', 'Reintentar'], offline: ['No connection', 'Sin conexión'], limitUntil: ['Trade asks to wait', 'Trade pide esperar'], needsLuajit: ['LuaJIT 2.1 from 2025 or later is missing', 'Falta LuaJIT 2.1 de 2025 o más nuevo'], close: ['Close', 'Cerrar'],
+  downloading: ['Getting Path of Building', 'Bajando Path of Building'], loading: ['Loading', 'Cargando'], retry: ['Try again', 'Reintentar'], offline: ['No connection', 'Sin conexión'], limitUntil: ['Trade asks to wait until', 'Trade pide esperar hasta las'], needsLuajit: ['LuaJIT 2.1 from 2025 or later is missing', 'Falta LuaJIT 2.1 de 2025 o más nuevo'], close: ['Close', 'Cerrar'],
 }
 let index = 0
 export const setLanguage = code => { index = code === 'es' ? 1 : 0; document.documentElement.lang = code }

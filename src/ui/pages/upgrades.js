@@ -36,6 +36,7 @@ export function Upgrades() {
         const found = await call('upgrades', { slot: name, price, status, here, light: slots.length > 1 }, step => update({ step }))
         if (!here) { if (slots.length === 1) openLink(found.link); update({ links: [...(turn.links ?? []), [name, found.link]], mods: found.mods }); continue }
         update({ offers: [...turn.offers, ...found.offers.map(o => ({ ...o, slot: name }))], mods: found.mods, link: found.link, from: found.from })
+        if (found.until) throw found
       } catch (error) { update({ error }); if (error.until) break }
     }
     update({ working: null })

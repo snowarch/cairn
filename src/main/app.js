@@ -247,7 +247,7 @@ export function createApp(emit = () => {}) {
       }
       progress?.('rating')
       const verdicts = found.length ? await measure('rate', { items: found.map(o => o.raw), slot }) : []
-      return { link: whole, mods: worth, offers: await priced(where, found.map((o, i) => ({ ...o, verdict: verdicts[i] || null })).filter(o => o.verdict)) }
+      return { link: whole, mods: worth, offers: await priced(where, found.map((o, i) => ({ ...o, verdict: verdicts[i] || null })).filter(o => o.verdict)), until: found.until }
     },
     async similar({ raw, item, share = 0.8 }) {
       item ??= await live.call('item', { raw })
