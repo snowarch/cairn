@@ -1,8 +1,8 @@
 // The desktop window: serves the interface, the game's art from the local cache, and answers its calls.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, session, shell } from 'electron'
 import { join, normalize } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { inData, readJson, save, root } from './store.js'
+import { inData, readJson, save, sendWith, root } from './store.js'
 import { art, treeAsset } from './data.js'
 import { createApp } from './app.js'
 
@@ -34,6 +34,7 @@ else {
   })
 
   app.whenReady().then(async () => {
+    asBrowser()
     protocol.handle('cairn', async request => {
       const { host, pathname } = new URL(request.url)
       const path = decodeURIComponent(pathname).slice(1)
@@ -80,6 +81,23 @@ else {
   })
   app.on('window-all-closed', () => app.quit())
   app.on('quit', () => core.stop())
+}
+
+// The trade site is behind Cloudflare, which counts whoever forgets its cookies as somebody new each time and is stricter
+// with them. Asked through Chromium, under this program's own name, the cookies are kept. They come partitioned by page,
+// and here there is no page.
+function asBrowser() {
+  const { defaultSession } = session
+  const site = 'https://www.pathofexile.com/'
+  defaultSession.webRequest.onHeadersReceived({ urls: [`${site}*`] }, ({ responseHeaders }, next) => {
+    for (const name of Object.keys(responseHeaders)) if (name.toLowerCase() === 'set-cookie') responseHeaders[name] = responseHeaders[name].map(c => c.replace(/;\s*partitioned/i, ''))
+    next({ responseHeaders })
+  })
+  sendWith((url, options) => {
+    if (!url.startsWith(site)) return fetch(url, options)
+    const { 'User-Agent': _, ...headers } = options.headers
+    return net.fetch(url, { ...options, headers, credentials: 'include' })
+  })
 }
 
 const open = url => { if (/^https:\/\//.test(url)) shell.openExternal(url) }

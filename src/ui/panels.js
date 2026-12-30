@@ -1,5 +1,5 @@
 // What opens over a screen: builds, the price of an item, combat conditions and settings.
-import { html, useStore, useLoad, useState, useEffect, useRef, state, set, call, engine, edit, change, say, explain, openLink, go, n, short, pct, tone, artUrl, Heading, Tabs, Busy, Failure, Price, useKey } from './core.js'
+import { html, useStore, useLoad, useState, useEffect, useRef, state, set, call, engine, edit, change, say, explain, openLink, go, n, short, pct, tone, artUrl, Heading, Tabs, Busy, Failure, Later, Price, useKey } from './core.js'
 import { ItemCard, ItemArt, rarityOf } from './item.js'
 import { slotName } from './pages/character.js'
 import { Changes } from './pages/tree.js'
@@ -14,7 +14,7 @@ const Drawer = ({ title, side = 'right', width = 420, children }) => html`<div c
 /* ---- builds ---- */
 export async function openBuild(params, method = 'import') {
   const build = await change(() => call(method, params))
-  if (build) { set({ builds: await call('builds'), panel: null, target: null, search: null }); if (['market', 'codex', 'session'].includes(state.page) || state.page === 'start') go('character') }
+  if (build) { set({ builds: await call('builds'), panel: null, target: null, look: null }); if (['market', 'codex', 'session'].includes(state.page) || state.page === 'start') go('character') }
 }
 
 export function ImportBox({ into }) {
@@ -89,11 +89,19 @@ function Gear({ data, text, build }) {
   const on = filters.filter(f => f.on).length
   const [count, setCount] = useState(Math.max(2, Math.ceil(on * 0.7)))
   const [found, setFound] = useState(null)
+  const live = useRef(true), timer = useRef()
+  useEffect(() => () => { live.current = false; clearTimeout(timer.current) }, [])
   const search = async () => {
     if (state.settings.trade === null) return set({ panel: 'trade', after: () => set({ panel: 'check', copied: text }) })
     const here = state.settings.trade === 'here'
+    clearTimeout(timer.current)
     setFound({ loading: true })
-    try { const r = await call('listings', { item, filters, count: Math.min(count, on), here }); if (here) setFound(r); else { openLink(r.link); setFound(null) } } catch (error) { setFound({ error }) }
+    try {
+      const r = await call('listings', { item, filters, count: Math.min(count, on), here })
+      if (!live.current) return
+      if (here) setFound(r); else { openLink(r.link); setFound(null) }
+      if (r.until) timer.current = setTimeout(search, r.until - Date.now() + 300)
+    } catch (error) { setFound({ error }) }
   }
   const toggle = (i, patch) => setFilters(filters.map((f, k) => k === i ? { ...f, ...patch } : f))
   const best = compare?.slots[0]
@@ -104,7 +112,7 @@ function Gear({ data, text, build }) {
     ${item.rarity !== 'UNIQUE' && filters.length > 0 && html`<div class="filters">${filters.map((f, i) => html`<label key=${f.id + i} class=${f.on ? '' : 'off'}><input type="checkbox" checked=${f.on} onChange=${() => toggle(i, { on: !f.on })} /><span class=${f.kind === 'total' ? 'total' : ''}>${f.text}</span>${f.min != null && html`<input type="number" value=${f.min} onChange=${e => toggle(i, { min: +e.target.value })} />`}</label>`)}
       ${on > 2 && html`<label class="matches"><span>${t('matches')} <b>${Math.min(count, on)}</b> ${t('of')} ${on}</span><input type="range" min="1" max=${on} value=${Math.min(count, on)} onInput=${e => setCount(+e.target.value)} /></label>`}</div>`}
     <button class="button primary" style="width:100%" disabled=${found?.loading} onClick=${search}>${t('seeListings')}</button>
-    ${found?.loading && html`<${Busy} />`}${found?.error && html`<${Failure} error=${found.error} retry=${search} />`}
+    ${found?.loading && html`<${Busy} />`}${found?.error && html`<${Failure} error=${found.error} retry=${search} />`}${found?.until && html`<${Later} until=${found.until} link=${found.link} />`}
     ${found?.offers && html`<div class="listed"><div class="between"><span class="dim">${n(found.total)} ${t('results')}</span><button class="button small quiet" onClick=${() => openLink(found.link)}>${t('onSite')}</button></div>
       ${found.offers.map(o => html`<div class="listing" key=${o.id}><${Price} value=${o.price} /><span class="mods">${o.mods.filter(m => m.kind === 'explicit').map(m => m.text).join(' · ')}</span><button class="button small" onClick=${async () => openLink(await call('offerLink', { offer: o }))}>${t('open')}</button></div>`)}</div>`}`
 }

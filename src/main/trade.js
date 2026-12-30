@@ -1,132 +1,71 @@
-// The official trade site: links to it, and its search when the player asks for results here.
-import { cached, inData, readJson, request, save } from './store.js'
+// The official trade site: links to it, what to search for, and what its answers mean. `site.js` asks it.
+import { cached } from './store.js'
 import { plain } from './data.js'
 
-const SITE = 'https://www.pathofexile.com'
+export const SITE = 'https://www.pathofexile.com'
 const DAY = 86400
 
 export const link = (league, query) => `${SITE}/trade2/search/poe2/${encodeURIComponent(league)}?q=${encodeURIComponent(JSON.stringify(query))}`
 export const savedLink = (league, id) => `${SITE}/trade2/search/poe2/${encodeURIComponent(league)}/${id}`
 
-/* The site answers with its limits in the headers: "hits:seconds:penalty" per rule, and how many are used. */
-// What was sent is kept on disk, because the window and the command line spend the same allowance.
-const limitsPath = inData('cache', 'trade-limits.json')
-const limits = await readJson(limitsPath, {})
-// Besides the limits it declares, the site closes the door for ten minutes, browser included, to whoever asks too
-// much in a minute. It does not say how much that is: this stays well under what was seen to be too much.
-const PACE = [[8, 15], [15, 60]]
-export function waitFor(limit, now) {
-  let wait = limit.until - now
-  for (const [hits, seconds] of limit.rules) {
-    const recent = limit.sent.filter(t => now - t < seconds * 1000 + 500)
-    if (recent.length >= hits) wait = Math.max(wait, recent[recent.length - hits] + seconds * 1000 + 500 - now)
-  }
-  return wait
-}
-async function turn(kind) {
-  const limit = limits[kind] ??= { rules: [[3, 5]], sent: [], until: 0 }
-  const pace = limits.all ??= { sent: [], until: 0 }
-  pace.rules = PACE
-  const until = Math.max(limit.until, pace.until)
-  if (until - Date.now() > 20e3) throw Object.assign(new Error('limit'), { until })
-  for (let wait; (wait = Math.max(waitFor(limit, Date.now()), waitFor(pace, Date.now()))) > 0;) await new Promise(done => setTimeout(done, wait))
-  for (const l of [limit, pace]) { l.sent.push(Date.now()); l.sent = l.sent.slice(-200) }
-  save(limitsPath, JSON.stringify(limits))
-  return limit
-}
-export function readLimits(headers) {
-  const names = (headers.get('x-rate-limit-rules') ?? '').split(',').filter(Boolean)
-  const parse = key => (headers.get(key) ?? '').split(',').filter(Boolean).map(rule => rule.split(':').map(Number))
-  return {
-    // One less than allowed: the browser and other tools share the same allowance.
-    rules: names.flatMap(n => parse(`x-rate-limit-${n}`)).map(([hits, seconds]) => [Math.max(1, hits - 1), seconds]),
-    used: names.flatMap(n => parse(`x-rate-limit-${n}-state`)),
-  }
-}
-// Counts what other tools spent of the same allowance, each hit as recent as its window allows.
-export function absorb(sent, used, now) {
-  const all = [...sent]
-  let inner = 0
-  for (const [hits, seconds] of [...used].sort((a, b) => a[1] - b[1])) {
-    for (let i = all.filter(t => now - t < seconds * 1000).length; i < hits; i++) all.push(now - inner * 1000 - 1)
-    inner = seconds
-  }
-  return all.sort((a, b) => a - b)
-}
-async function ask(kind, url, options) {
-  const limit = await turn(kind)
-  const note = headers => {
-    const { rules, used } = readLimits(headers)
-    if (rules.length) limit.rules = rules
-    limit.sent = absorb(limit.sent, used, Date.now())
-    for (const [, , penalty] of used) if (penalty) limit.until = Math.max(limit.until, Date.now() + penalty * 1000)
-  }
-  const response = await fetchRaw(url, options)
-  note(response.headers)
-  if (response.status === 429) {
-    console.error('trade limit', kind, response.headers.get('x-rate-limit-ip'), response.headers.get('x-rate-limit-ip-state'), response.headers.get('retry-after'))
-    limit.until = Date.now() + (Number(response.headers.get('retry-after')) || 60) * 1000
-    if (!response.headers.get('x-rate-limit-rules')) limits.all.until = limit.until
-    save(limitsPath, JSON.stringify(limits))
-    throw Object.assign(new Error('limit'), { until: limit.until })
-  }
-  const body = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(body?.error?.message ?? `HTTP ${response.status}`)
-  return body
-}
-async function fetchRaw(url, options) {
-  try { return await request(url, options) } catch (error) {
-    if (!error.status) throw error
-    return new Response(error.body, { status: error.status, headers: error.headers })
-  }
-}
-
-export async function search(league, query) {
-  const found = await ask('search', `${SITE}/api/trade2/search/poe2/${encodeURIComponent(league)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query),
-  })
-  return { id: found.id, total: found.total, ids: found.result, link: savedLink(league, found.id) }
-}
-
-export async function offers(searchId, ids) {
-  const out = []
-  for (let i = 0; i < ids.length; i += 10) {
-    const { result } = await ask('fetch', `${SITE}/api/trade2/fetch/${ids.slice(i, i + 10).join(',')}?query=${searchId}&realm=poe2`)
-    for (const entry of result) if (entry?.item) out.push(offer(entry))
-  }
-  return out
-}
-
-// Pieces with the modifiers that count most: the cheapest, the dearest within the price, and the best rolls.
-// The site takes eight filters from someone who is not signed in, so a second search covers the ones left out.
-const WIDTH = 8
+// Looks for pieces that can take the place of the one worn now, `needs` being what that one holds up. By price alone
+// would not do: under a budget the site has tens of thousands of pieces, and the dearest are whatever people dump at a
+// round number. So it asks for the best rolls of the modifier that counts most here, then for several of those that count
+// at once, then for the next ones, for as long as few turn up or more is asked for (`depth`). What it finds
+// stays in `site`, also when it asks to wait: then the answer says until when.
+const HOLDS = { Fire: 'pseudo.pseudo_total_fire_resistance', Cold: 'pseudo.pseudo_total_cold_resistance', Lightning: 'pseudo.pseudo_total_lightning_resistance', Str: 'pseudo.pseudo_total_strength', Dex: 'pseudo.pseudo_total_dexterity', Int: 'pseudo.pseudo_total_intelligence', Spirit: 'explicit.stat_3981240776' }
 const RARE = /^(Legacy of |#% increased bonuses gained from )/
-export async function candidates(league, filters, status, mods, { light, must = [] } = {}) {
-  const useful = mods.filter(m => m.id.startsWith('explicit.') && m.gain > 0 && !RARE.test(m.text))
-  const ask = (stats, sort) => search(league, { query: { status: { option: status }, filters, stats: [stats] }, sort })
-  const found = []
-  if (must.length) {
-    const with_ = { type: 'and', filters: must.map(id => ({ id })) }
-    found.push(await ask(with_, { price: 'desc' }))
-    if (found[0].total > 10) for (const m of useful.slice(0, light ? 1 : 3)) found.push(await ask(with_, { [`stat.${m.id}`]: 'desc' }))
-  } else if (useful.length) {
-    const some = (list, min) => ({ type: 'count', value: { min: Math.min(min, list.length) }, filters: list.map(m => ({ id: m.id, value: { min: Math.floor(m.gain / m.weight * 0.6 * 100) / 100 } })) })
-    const top = useful.slice(0, WIDTH)
-    const others = [...useful.slice(0, 3), ...useful.slice(WIDTH, WIDTH * 2 - 3)]
-    let min = 4, first
-    do first = await ask(some(top, --min), { price: light ? 'desc' : 'asc' }); while (first.total < 5 && min > 1)
-    found.push(first)
-    if (!light && first.total > 20) found.push(await ask(some(top, min), { price: 'desc' }), await ask(some(top, min), { [`stat.${top[0].id}`]: 'desc' }))
-    if (!light && others.length > 3) found.push(await ask(some(others, Math.max(2, min)), { price: 'desc' }))
+const ELEMENT = /to (all Elemental|Fire|Cold|Lightning|(Fire|Cold|Lightning) and \w+) Resistances?$/
+const ATTRIBUTE = /to (all Attributes|(Strength|Dexterity|Intelligence)( and \w+)?)$/
+// The site takes seven filters from someone who is not signed in. Should it take fewer one day, this follows.
+let width = 7
+// Modifiers that next to nothing on sale has, not worth a search of their own again.
+const scarce = new Set()
+export async function gather(site, league, { filters, status, mods, must = [], needs, light, depth = 1, kind }) {
+  const held = Object.entries(needs ?? {}).map(([what, min]) => ({ id: HOLDS[what], value: { min: Math.ceil(min) } }))
+  const holds = ids => held.some(h => ids.includes(h.id))
+  const elements = holds([HOLDS.Fire, HOLDS.Cold, HOLDS.Lightning]), attributes = holds([HOLDS.Str, HOLDS.Dex, HOLDS.Int])
+  const strong = mods.filter(m => m.id.startsWith('explicit.') && m.gain > 0 && !RARE.test(m.text) && !holds([m.id]) && !(elements && ELEMENT.test(m.text)) && !(attributes && ATTRIBUTE.test(m.text)))
+  if (!strong.length && !held.length && !must.length) return {}
+  const base = [...must.map(id => ({ id })), ...held]
+  const least = (m, part) => ({ id: m.id, value: { min: Math.floor(m.gain / m.weight * part * 100) / 100 } })
+  const some = (min, part) => () => ({
+    stats: [...(base.length ? [{ type: 'and', filters: base }] : []), { type: 'count', value: { min }, filters: strong.slice(0, Math.max(1, width - base.length)).map(m => least(m, part)) }],
+    sort: { price: 'desc' },
+  })
+  const best = m => () => ({ stats: [{ type: 'and', filters: [...base, least(m, 0.4)] }], sort: { [`stat.${m.id}`]: 'desc' } })
+  // Pieces that hold resistances have room for less.
+  const several = [some(Math.min(strong.length, held.length > 2 || must.length ? 1 : held.length ? 2 : 3), 0.55)]
+  const rolls = strong.filter(m => !scarce.has(`${kind} ${m.id}`)).slice(0, 6).map(m => Object.assign(best(m), { of: `${kind} ${m.id}` }))
+  const ways = !strong.length ? [() => ({ stats: [{ type: 'and', filters: base }], sort: { price: 'desc' } })] : [...rolls.slice(0, 1), ...several, ...rolls.slice(1)]
+  let first, seen = 0
+  const look = async way => {
+    let found
+    for (;;) {
+      try { const { stats, sort } = way(); found = await site.search(league, { query: { status: { option: status }, filters, stats }, sort }); break } catch (error) {
+        if (!/too complex/i.test(error.message) || width < 4) throw error
+        width--
+      }
+    }
+    if (!first?.total) first = found
+    if (found.total < 5 && way.of) scarce.add(way.of)
+    const ids = found.ids.slice(0, light ? 10 : 20)
+    await site.offers(found, ids, kind)
+    seen += ids.length
+    return ids.length > 0
   }
-  const seen = new Set()
-  const out = []
-  for (const { id: search, ids: all } of found) {
-    const ids = all.slice(0, 20).filter(id => !seen.has(id))
-    for (const id of ids) seen.add(id)
-    try { out.push(...await offers(search, ids)) } catch (error) { if (!out.length) throw error; out.until = error.until; break }
+  try {
+    let done = 0, tries = 0
+    for (const way of ways) {
+      if ((done >= depth && seen >= 10) || tries >= depth + 2) break
+      if (await look(way)) done++
+      tries++
+    }
+    return { link: first.link, more: !light && depth < ways.length }
+  } catch (error) {
+    if (!error.until) throw error
+    return { link: first?.link, until: error.until }
   }
-  return out
 }
 
 const property = (item, name) => item.properties?.find(p => plain(p.name) === name)?.values[0]?.[0]
@@ -172,10 +111,10 @@ export function offer({ id, listing, item }) {
 }
 
 // What the cheapest piece with these modifiers costs, when there is none within the price.
-export async function cheapest(league, filters, status, must) {
+export async function cheapest(site, league, filters, status, must) {
   const { trade_filters, ...rest } = filters
-  const found = await search(league, { query: { status: { option: status }, filters: rest, stats: [{ type: 'and', filters: must.map(id => ({ id })) }] }, sort: { price: 'asc' } })
-  return found.total ? (await offers(found.id, found.ids.slice(0, 1)))[0] : null
+  const found = await site.search(league, { query: { status: { option: status }, filters: rest, stats: [{ type: 'and', filters: must.map(id => ({ id })) }] }, sort: { price: 'asc' } })
+  return found.total ? (await site.offers(found, found.ids.slice(0, 1)))[0] : null
 }
 
 // A search that finds just this listing, to open it on the site.

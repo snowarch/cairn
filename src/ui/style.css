@@ -294,6 +294,20 @@ button.support:hover, button.lead:hover { color: var(--pale); background: var(--
 .start { height: 100%; display: grid; place-content: center; justify-items: center; gap: 18px; text-align: center; } .start h1 { font-size: 54px; color: var(--gold); } .start .meter { width: 360px; } .start .choices { width: 620px; display: grid; gap: 22px; text-align: left; } .start .classes { grid-template-columns: repeat(4, 1fr); } .start footer { color: var(--faint); font-size: 12px; margin-top: 30px; }
 .choose { display: grid; gap: 14px; max-width: 720px; margin-top: 10px; } .choose > .button { justify-self: start; margin-top: 8px; }
 
+.later { display: flex; align-items: center; gap: 14px; padding: 12px 0; color: var(--dim); } .later b { color: var(--pale); font-weight: 500; font-variant-numeric: tabular-nums; }
+.button.more { justify-self: center; display: block; margin: 16px auto 0; }
+
+.toolbar.quiet { margin-top: 10px; gap: 14px; } .check { display: inline-flex; gap: 7px; align-items: center; color: var(--dim); } .check:hover { color: var(--text); }
+.coins { display: inline-flex; border: 1px solid var(--line); } .coins button { padding: 4px 7px; opacity: .45; } .coins button.on { opacity: 1; background: var(--raised); box-shadow: inset 0 -2px var(--gold); } .coins button:hover { opacity: 1; }
+.plan { border: 1px solid var(--edge); background: linear-gradient(#17120d, #0f0c0a); padding: 14px 14px 6px; margin: 14px 0 22px; } .plan.stale { opacity: .55; }
+.plan header { display: flex; align-items: center; gap: 18px; padding-bottom: 10px; border-bottom: 1px solid var(--line); } .plan h2 { font: 21px var(--display); color: var(--gold); } .plan .sum { flex: 1; color: var(--dim); } .plan .sum b { font-size: 19px; font-weight: 500; margin-left: 8px; } .plan .sum .price { margin-left: 14px; }
+.offer.numbered { grid-template-columns: 18px 46px minmax(0, 1fr) 72px 72px 104px; } .offer.numbered > i { font: 17px var(--display); color: var(--dim); font-style: normal; }
+.offer .gem-art, .offer > span:first-child { justify-self: center; } .offer .what small:not(.mods) { display: block; } .offer .chip { display: inline-block !important; }
+.chip { white-space: nowrap; border: 1px solid var(--line); padding: 1px 7px; margin: 4px 6px 0 0; color: var(--dim); font-size: 12px; } .chip.down { color: var(--bad); border-color: #5a2a22; }
+.nearest { margin: 4px 6px 8px; font: 15px var(--display); } .kinds { margin-top: 6px; flex-wrap: wrap; gap: 8px; } .kinds .tabs button { padding: 0 9px; } .kinds .tabs small { color: var(--dim); margin-left: 5px; } .kinds select { flex: none; width: auto; margin-left: auto; } .link { color: var(--dim); padding: 14px 6px; } .link:hover { color: var(--gold); }
+.buy { display: grid; gap: 2px; margin: 10px 0; text-align: left; } .buy > small { color: var(--dim); } .buy button { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: center; padding: 3px 4px; } .buy button:hover { background: var(--raised); } .buy img { width: 24px; }
+.swap-nodes p { text-align: left; padding: 3px 0; } .swap-nodes small { display: block; color: var(--dim); }
+
 /* Half a screen */
 @media (max-width: 1320px) {
   .shell { grid-template-columns: 232px minmax(0, 1fr); } .top .who { width: 232px; }
@@ -301,6 +315,7 @@ button.support:hover, button.lead:hover { color: var(--pale); background: var(--
   .split { grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; }
 }
 @media (max-width: 1200px) {
+  .offer { grid-template-columns: 42px minmax(0, 1fr) 54px 54px 72px; gap: 8px; } .offer.numbered { grid-template-columns: 14px 42px minmax(0, 1fr) 54px 54px 72px; } .plan { padding-inline: 10px; } .plan header { flex-wrap: wrap; gap: 10px; } .plan h2 { flex: 1; } .plan .sum { order: 1; flex: 0 0 100%; } .plan .sum b:first-child { margin-left: 0; }
   .doll { zoom: .68; } .page { padding-inline: 18px; }
   .tree .bar { flex-wrap: wrap; right: 294px; } .tree .side { width: 280px; }
   .split.skills { grid-template-columns: minmax(0, 1fr) 280px; } .group { grid-template-columns: 176px minmax(0, 1fr); gap: 2px 8px; } .group .lead { gap: 10px; }

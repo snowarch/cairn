@@ -43,8 +43,11 @@ const AGENT = `Cairn/${version} (desktop companion for Path of Exile 2)`
 export class HttpError extends Error {
   constructor(response, url, body) { super(`HTTP ${response.status} ${new URL(url).host}`); this.status = response.status; this.headers = response.headers; this.body = body }
 }
+// How requests leave: the window sends the ones to the trade site as a browser does, and keeps its cookies.
+let send = fetch
+export const sendWith = how => { send = how }
 export async function request(url, options = {}) {
-  const response = await fetch(url, {
+  const response = await send(url, {
     signal: AbortSignal.timeout(options.timeout ?? 30000), ...options,
     headers: { 'User-Agent': AGENT, ...options.headers },
   })

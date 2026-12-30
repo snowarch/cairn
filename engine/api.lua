@@ -636,7 +636,7 @@ function api.supports(p, id)
 	for i, gem in ipairs(g.gemList) do if i ~= p.replace then present[gem.nameSpec] = true end end
 	for _, gem in pairs(b.data.gems) do
 		local effect = gem.grantedEffect
-		if effect.support and not effect.fromItem and not effect.fromTree and not effect.legacy and not present[gem.name] then
+		if effect.support and not effect.fromItem and not effect.fromTree and not effect.legacy and not present[gem.name] and (effect.isLineage or (gem.Tier or 0) > 0) then
 			for _, skill in ipairs(g.displaySkillList or {}) do
 				if calcLib.canGrantedEffectSupportActiveSkill(effect, skill) then
 					insert(candidates, gem)
@@ -744,11 +744,577 @@ function api.config(p)
 	return { sections = sections, snapshot = p.var and snapshot() or nil }
 end
 
+------------------------------------------------------------------ changes
+
+-- A change is one thing the player can do: wear a piece, socket a rune, anoint, raise a quality, swap a support, take
+-- passives. Each kind knows how to be tried, which leaves the build as it was, and how to be done for good.
+local function copyWorn(slotName, edit)
+	local b = build()
+	local slot = b.itemsTab.slots[slotName]
+	local old = slot and b.itemsTab.items[slot.selItemId]
+	if not old then error("slot", 0) end
+	local item = new("Item"):Item(old:BuildRaw())
+	edit(item)
+	item:BuildAndParseRaw()
+	return slot, item
+end
+local function uniqueItem(title, base)
+	while main.uniqueDB.loading do host.frame() end
+	for _, item in pairs(main.uniqueDB.list) do
+		if item.title == title and (not base or item.baseName == base) then return item end
+	end
+end
+-- A new piece is judged as it would be worn: with the runes and the anoint of the old one, bought again, where it has
+-- room for them. `c.bring` says which, because they are part of the price.
+local function allocated(item)
+	for _, line in ipairs(item and item.enchantModLines or {}) do
+		local name = line.line:match("^Allocates (.+)$")
+		if name then return name, line end
+	end
+end
+local function dress(c, item)
+	local b = build()
+	local old = b.itemsTab.items[b.itemsTab.slots[c.slot].selItemId]
+	c.bring = nil
+	if not old or item.corrupted or item.mirrored or item.sanctified then return item end
+	local with = array {}
+	local runes, empty = {}, (item.itemSocketCount or 0) > 0
+	for _, name in ipairs(old.runes or {}) do if name ~= "None" then insert(runes, name) end end
+	for _, name in ipairs(item.runes or {}) do if name ~= "None" then empty = false end end
+	local anoint, line = allocated(old)
+	local takesAnoint = anoint and item.base.type == "Amulet" and not allocated(item)
+	if (not empty or #runes == 0) and not takesAnoint then return item end
+	item = new("Item"):Item(item:BuildRaw())
+	if empty and #runes > 0 then
+		local valid = {}
+		for _, rune in ipairs(b.itemsTab:GetValidRunesForItem(item)) do valid[rune.name] = true end
+		for i = 1, item.itemSocketCount do
+			item.runes[i] = valid[runes[i]] and runes[i] or "None"
+			if valid[runes[i]] then insert(with, { kind = "rune", name = runes[i] }) end
+		end
+		item:UpdateRunes()
+	end
+	if takesAnoint then
+		insert(item.enchantModLines, 1, { enchant = true, line = line.line })
+		local node = b.spec.tree.notableMap[anoint:lower()]
+		if node and node.recipe then insert(with, { kind = "anoint", name = anoint, recipe = array(copyTable(node.recipe)) }) end
+	end
+	item:BuildAndParseRaw()
+	if #with > 0 then c.bring = with end
+	return item
+end
+local PIECE = {
+	item = function(c) return build().itemsTab.slots[c.slot], dress(c, parse(c.raw)) end,
+	unique = function(c) return build().itemsTab.slots[c.slot], dress(c, uniqueItem(c.name, c.base) or error("item", 0)) end,
+	rune = function(c) return copyWorn(c.slot, function(item)
+		item.runes[c.socket] = c.name
+		item:UpdateRunes()
+	end) end,
+	quality = function(c) return copyWorn(c.slot, function(item) item.quality = c.to end) end,
+	anoint = function(c) return copyWorn(c.slot, function(item)
+		for i = #item.enchantModLines, 1, -1 do
+			if item.enchantModLines[i].line:find("^Allocates ") then table.remove(item.enchantModLines, i) end
+		end
+		insert(item.enchantModLines, 1, { enchant = true, line = "Allocates " .. c.name })
+	end) end,
+}
+local GEM = {
+	support = function(g, c) g.gemList[c.position] = instance(c.gemId) end,
+	gemquality = function(g, c) g.gemList[c.position].quality = c.to end,
+}
+
+local function try(calc, c)
+	local b = build()
+	if PIECE[c.kind] then return tryOn(calc, PIECE[c.kind](c)) end
+	if GEM[c.kind] then
+		local g = b.skillsTab.socketGroupList[c.group]
+		local old, shown = g.gemList[c.position], g.displayGemList
+		local quality = old and old.quality
+		GEM[c.kind](g, c)
+		local ok, out = pcall(calc)
+		g.gemList[c.position], g.displayGemList = old, shown
+		if old then old.quality = quality end
+		if not ok then error(out, 0) end
+		return out
+	end
+	local add, remove = {}, {}
+	for _, id in ipairs(c.add) do
+		if b.spec.nodes[id].alloc then error("taken", 0) end
+		add[b.spec.nodes[id]] = true
+	end
+	for _, id in ipairs(c.remove) do
+		if not b.spec.nodes[id].alloc then error("gone", 0) end
+		remove[b.spec.nodes[id]] = true
+	end
+	return calc({ addNodes = add, removeNodes = remove })
+end
+-- Attribute passives give whichever attribute is chosen, and changing it costs only gold. Turns `count` of them.
+local ATTRIBUTE = { Str = 1, Dex = 2, Int = 3 }
+local ATTRIBUTE_NAMES = { "Strength", "Dexterity", "Intelligence" }
+local function turn(from, to, count)
+	local spec, done = build().spec, {}
+	for id, node in pairs(spec.allocNodes) do
+		local choice = node.isAttribute and spec.hashOverrides[id]
+		if #done < count and choice and choice.dn == ATTRIBUTE_NAMES[ATTRIBUTE[from]] then insert(done, id) end
+	end
+	if #done < count then return nil end
+	for _, id in ipairs(done) do spec:SwitchAttributeNode(id, ATTRIBUTE[to]) end
+	spec:BuildAllDependsAndPaths()
+	rebuild()
+	return function()
+		for _, id in ipairs(done) do spec:SwitchAttributeNode(id, ATTRIBUTE[from]) end
+		spec:BuildAllDependsAndPaths()
+		rebuild()
+	end
+end
+local function commit(c)
+	local b = build()
+	if PIECE[c.kind] then
+		local slot, item = PIECE[c.kind](c)
+		if c.kind == "unique" then item = new("Item"):Item(item:BuildRaw()) end
+		item.id = nil
+		b.itemsTab:AddItem(item, true)
+		slot:SetSelItemId(item.id)
+		b.itemsTab:PopulateSlots()
+	elseif GEM[c.kind] then
+		local g = b.skillsTab.socketGroupList[c.group]
+		GEM[c.kind](g, c)
+		b.skillsTab:ProcessSocketGroup(g)
+	else
+		for _, id in ipairs(c.remove) do
+			local node = b.spec.nodes[id]
+			if node and node.alloc then b.spec:DeallocNode(node) end
+		end
+		local node = b.spec.nodes[c.node]
+		if node and not node.alloc and node.path then b.spec:AllocNode(node) end
+	end
+	if c.turn then turn(c.turn.from, c.turn.to, c.turn.count) end
+	rebuild()
+end
+
+-- What stops working: a resistance under its maximum, attributes a piece asks for, more spirit reserved than there is.
+local ELEMENTS, ATTRIBUTES = { "Fire", "Cold", "Lightning" }, { "Str", "Dex", "Int" }
+local function breaks(base, out)
+	local list = array {}
+	for _, e in ipairs(ELEMENTS) do
+		local from, to = base[e .. "Resist"] or 0, out[e .. "Resist"] or 0
+		if to < from then insert(list, { what = e, from = num(from), to = num(to) }) end
+	end
+	for _, a in ipairs(ATTRIBUTES) do
+		local missing = (out["Req" .. a] or 0) - (out[a] or 0)
+		if missing > math.max(0, (base["Req" .. a] or 0) - (base[a] or 0)) then insert(list, { what = a, missing = num(missing) }) end
+	end
+	local spirit = out.SpiritUnreserved or 0
+	if spirit < 0 and spirit < (base.SpiritUnreserved or 0) then insert(list, { what = "Spirit", missing = num(-spirit) }) end
+	return list
+end
+-- What it takes away without breaking anything, when it is a good part of what there was.
+local function sides(base, out)
+	local list = array {}
+	local from, to = base.ChaosResist or 0, out.ChaosResist or 0
+	if to <= from - 5 then insert(list, { what = "Chaos", from = num(from), to = num(to) }) end
+	for _, k in ipairs({ "EnergyShield", "Mana", "ManaRegenRecovery", "EffectiveMovementSpeedMod" }) do
+		local was, is = base[k] or 0, out[k] or 0
+		if was > 0 and is < was * 0.9 and (k ~= "EnergyShield" or was > 300) then insert(list, { what = k, pct = num((is / was - 1) * 100) }) end
+	end
+	return list
+end
+local function weigh(calc, base, c)
+	local out, lost = try(calc, c)
+	local v = judge(base, out, lost)
+	v.breaks, v.sides = breaks(base, out), sides(base, out)
+	return v, out
+end
+-- A piece that only lacks attributes is worn by turning a few attribute passives.
+local function mend(base, c, v, out)
+	local need = #v.breaks == 1 and v.breaks[1]
+	if not need or not ATTRIBUTE[need.what] or need.missing > 50 then return v end
+	local from, spare
+	for _, a in ipairs(ATTRIBUTES) do
+		local left = (out[a] or 0) - (out["Req" .. a] or 0)
+		if a ~= need.what and (not spare or left > spare) then from, spare = a, left end
+	end
+	local count = math.ceil(need.missing / 5)
+	local undo = turn(from, need.what, count)
+	if not undo then return v end
+	local ok, better = pcall(function()
+		local calc = build().calcsTab:GetMiscCalculator()
+		return (weigh(calc, base, c))
+	end)
+	undo()
+	if ok and #better.breaks == 0 then
+		c.turn = { from = from, to = need.what, count = count }
+		return better
+	end
+	return v
+end
+
+-- Everything of one kind that could be done, measured. `names` holds what can be bought, by name.
+local LOOK = {}
+function LOOK.unique(p, add)
+	while main.uniqueDB.loading do host.frame() end
+	local level = build().characterLevel
+	for _, item in pairs(main.uniqueDB.list) do
+		if p.names[item.title] and (item.requirements.level or 0) <= level and not item.base.flask and not item.base.charm and item.base.type ~= "Jewel" then
+			for _, slot in ipairs(slotsFor(item)) do
+				local old = build().itemsTab.items[slot.selItemId]
+				if not old or old.title ~= item.title then add({ kind = "unique", slot = slot.slotName, name = item.title, base = item.baseName }) end
+			end
+		end
+	end
+end
+function LOOK.rune(p, add)
+	local b = build()
+	for _, slot in ipairs(b.itemsTab.orderedSlots) do
+		local item = b.itemsTab.items[slot.selItemId]
+		if item and not slot.inactive and not slot.nodeId and (item.itemSocketCount or 0) > 0 and (not slot.weaponSet or slot.weaponSet == (b.calcsTab.mainEnv.weaponSet or 1)) then
+			local names = {}
+			for _, rune in ipairs(b.itemsTab:GetValidRunesForItem(item)) do
+				if p.names[rune.name] and (rune.req or 0) <= b.characterLevel then names[rune.name] = rune end
+			end
+			local seen = {}
+			for socket = 1, item.itemSocketCount do
+				local worn = item.runes[socket] or "None"
+				if not seen[worn] then
+					seen[worn] = true
+					for name, rune in pairs(names) do
+						if name ~= worn then add({ kind = "rune", slot = slot.slotName, socket = socket, name = name, old = worn ~= "None" and worn or nil, text = plain(rune.label), of = plain(item.title or item.name) }) end
+					end
+				end
+			end
+		end
+	end
+end
+function LOOK.anoint(p, add)
+	local b = build()
+	local slot = b.itemsTab.slots["Amulet"]
+	local item = slot and b.itemsTab.items[slot.selItemId]
+	if not item or item.corrupted or item.mirrored then return end
+	for _, node in pairs(b.spec.nodes) do
+		if node.recipe and #node.recipe > 0 and not node.alloc and not (b.calcsTab.mainEnv.grantedPassives or {})[node.id] then
+			local have = true
+			for _, name in ipairs(node.recipe) do have = have and p.names[name] end
+			if have then add({ kind = "anoint", slot = "Amulet", name = node.dn, node = node.id, recipe = array(copyTable(node.recipe)), of = plain(item.title or item.name) }) end
+		end
+	end
+end
+function LOOK.quality(_, add)
+	local b = build()
+	for _, slot in ipairs(b.itemsTab.orderedSlots) do
+		local item = b.itemsTab.items[slot.selItemId]
+		if item and not slot.inactive and not item.corrupted and not item.mirrored and not item.base.flask and not item.base.charm and (item.quality or 0) < 20 then
+			local with = item.base.armour and "armour" or item.base.weapon and "weapon" or (item.base.tags.wand or item.base.tags.staff or item.base.tags.sceptre) and "caster"
+			if with then add({ kind = "quality", slot = slot.slotName, from = item.quality or 0, to = 20, with = with, of = plain(item.title or item.name) }) end
+		end
+	end
+end
+function LOOK.gemquality(_, add)
+	for i, g in ipairs(build().skillsTab.socketGroupList) do
+		for position, gem in ipairs(g.gemList) do
+			local effect = gem.grantedEffect or gem.gemData and gem.gemData.grantedEffect
+			if g.enabled ~= false and gem.gemData and effect and not effect.support and not gem.corrupted and not g.source and (gem.quality or 0) < 20 then
+				add({ kind = "gemquality", group = i, position = position, name = plain(gem.nameSpec), id = gem.gemData.gameId, from = gem.quality or 0, to = 20 })
+			end
+		end
+	end
+end
+-- For each skill, supports in place of the one that gives least, or in a free socket.
+function LOOK.support(p, add, calc, base)
+	local b = build()
+	local all = {}
+	for _, g in ipairs(b.skillsTab.socketGroupList) do for _, gem in ipairs(g.gemList) do all[gem.nameSpec] = true end end
+	for i, g in ipairs(b.skillsTab.socketGroupList) do
+		if g.enabled ~= false and #g.gemList > 0 and #(g.displaySkillList or {}) > 0 and g.source ~= "Default Attack" then
+			local position, old = #g.gemList + 1, nil
+			if #g.gemList >= 6 then
+				local least
+				for n, gem in ipairs(g.gemList) do
+					local effect = gem.grantedEffect or gem.gemData and gem.gemData.grantedEffect
+					if effect and effect.support then
+						table.remove(g.gemList, n)
+						local ok, out = pcall(calc)
+						insert(g.gemList, n, gem)
+						local v = ok and verdict(base, out)
+						local cost = v and -((v.dmgPct or 0) * p.damage + (v.ehpPct or 0) * p.defence)
+						if cost and (not least or cost < least) then least, position, old = cost, n, plain(gem.nameSpec) end
+					end
+				end
+			end
+			for _, gem in pairs(b.data.gems) do
+				local effect = gem.grantedEffect
+				if effect.support and not effect.fromItem and not effect.fromTree and not effect.legacy and not all[gem.name] and (effect.isLineage or (gem.Tier or 0) > 0)
+					and (not effect.isLineage or p.names[gem.name]) and (effect.levels[1] and effect.levels[1].levelRequirement or 0) <= b.characterLevel then
+					for _, skill in ipairs(g.displaySkillList) do
+						if calcLib.canGrantedEffectSupportActiveSkill(effect, skill) then
+							add({ kind = "support", group = i, position = position, gemId = gem.id, id = gem.gameId, name = gem.name, old = old, tier = gem.Tier, lineage = effect.isLineage or nil, of = plain(g.displaySkillList[1].activeEffect.grantedEffect.name) })
+							break
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+-- Notables a few points away. With no points left, the ones that give least make room.
+function LOOK.passives(p, add, calc, base)
+	local b = build()
+	local spec = b.spec
+	local worth = function(v) return (v.dmgPct or 0) * p.damage + (v.ehpPct or 0) * p.defence end
+	local used, _, _, _, set1, set2 = spec:CountAllocNodes()
+	local free = math.max(0, b.characterLevel - 1 + 24 + (b.calcsTab.mainOutput.ExtraPoints or 0) - used)
+	local loose = {}
+	-- What a quest gave costs no point and gives none back.
+	local own = function(node) return not (node.isFreeAllocate or node.isQuestReward or node.isGrantedPassive) end
+	for id, node in pairs(spec.allocNodes) do
+		if own(node) and node.type ~= "ClassStart" and not node.ascendancyName and node.type ~= "Socket" and (node.allocMode or 0) == 0 and #node.depends <= 4 and id < 65536 then
+			local set, count, ok = {}, 0, true
+			for _, n in ipairs(node.depends) do
+				if n.ascendancyName or n.type == "Socket" or not own(n) then ok = false end
+				set[n], count = true, count + 1
+			end
+			if ok and count > 0 then
+				local done, out = pcall(calc, { removeNodes = set })
+				local v = done and verdict(base, out)
+				local keeps = v and #breaks(base, out) == 0
+				for _, k in ipairs({ "Spirit", "ManaRegenRecovery", "LifeRegenRecovery", "EffectiveMovementSpeedMod", "Mana", "Speed" }) do
+					if keeps and (base[k] or 0) > 0 and (out[k] or 0) < base[k] * 0.98 then keeps = false end
+				end
+				if keeps then insert(loose, { set = set, count = count, loss = -worth(v) / count }) end
+			end
+		end
+	end
+	table.sort(loose, function(x, y) return x.loss < y.loss end)
+	local targets = {}
+	for id, node in pairs(spec.nodes) do
+		if own(node) and not node.alloc and node.path and #node.path <= 6 and not node.ascendancyName and (node.type == "Notable" or node.type == "Keystone") and id < 65536 and (not p.only or p.only[id]) then
+			local set = {}
+			for _, n in ipairs(node.path) do set[n] = true end
+			local done, out = pcall(calc, { addNodes = set })
+			local gain = done and worth(verdict(base, out)) or 0
+			if gain > 0.5 then insert(targets, { node = node, set = set, gain = gain / #node.path }) end
+		end
+	end
+	table.sort(targets, function(x, y) return x.gain > y.gain end)
+	for i = 1, math.min(#targets, 30) do
+		local t = targets[i]
+		local need, remove, gone = #t.node.path - free, array {}, {}
+		for _, l in ipairs(loose) do
+			if need <= 0 then break end
+			local apart = true
+			for n in pairs(l.set) do
+				if gone[n] then apart = false end
+				for _, other in ipairs(n.linked or {}) do if t.set[other] then apart = false end end
+			end
+			if apart and l.loss < t.gain then
+				for n in pairs(l.set) do gone[n] = true; insert(remove, n.id) end
+				need = need - l.count
+			end
+		end
+		if need <= 0 then
+			local ids = array {}
+			for _, n in ipairs(t.node.path) do insert(ids, n.id) end
+			add({ kind = "passives", node = t.node.id, name = t.node.dn, add = ids, remove = remove })
+		end
+	end
+end
+
+function api.ideas(p, id)
+	local b, todo = build(), {}
+	local names = {}
+	for _, name in ipairs(p.names or {}) do names[name] = true end
+	p.names = names
+	local calc, base = b.calcsTab:GetMiscCalculator()
+	LOOK[p.kind](p, function(c) insert(todo, c) end, calc, base)
+	local list, fixers = array {}, array {}
+	for i, c in ipairs(todo) do
+		local ok, v, out = pcall(weigh, calc, base, c)
+		if ok and p.kind == "unique" and not v.lost and (v.dmgPct or 0) * p.damage + (v.ehpPct or 0) * p.defence > 3 then v = mend(base, c, v, out) end
+		if ok and not v.lost and (v.dmgPct or 0) * p.damage + (v.ehpPct or 0) * p.defence > 0.05 then
+			c.verdict = v
+			insert(list, c)
+		elseif ok and p.kind == "rune" and c.text and c.text:find("Resistance") then
+			c.verdict = v
+			insert(fixers, c)
+		end
+		if i % 20 == 0 then host.emit(id, floor(i / #todo * 100)) end
+	end
+	return { list = list, fixers = fixers, tried = #todo }
+end
+-- One of them in detail, and done for good.
+function api.detail(p)
+	local calc, base = build().calcsTab:GetMiscCalculator()
+	local undo = p.change.turn and turn(p.change.turn.from, p.change.turn.to, p.change.turn.count)
+	local ok, v, out = pcall(weigh, undo and build().calcsTab:GetMiscCalculator() or calc, base, p.change)
+	local item
+	if ok and PIECE[p.change.kind] then local _, piece = PIECE[p.change.kind](p.change); item = describe(piece, true) end
+	if undo then undo() end
+	if not ok then error(v, 0) end
+	return { verdict = v, changes = changes(base, out), item = item }
+end
+function api.perform(p)
+	for _, c in ipairs(p.list) do commit(c) end
+	return snapshot()
+end
+
+-- The same for changes found elsewhere, such as pieces on sale.
+function api.weigh(p)
+	local list = array {}
+	local calc, base = build().calcsTab:GetMiscCalculator()
+	for _, c in ipairs(p.list) do
+		local ok, v, out = pcall(weigh, calc, base, c)
+		if ok and not v.lost and (v.dmgPct or 0) * (p.damage or 1) + (v.ehpPct or 0) * (p.defence or 1) > 1 then v = mend(base, c, v, out) end
+		if ok then v.turn, v.bring = c.turn, c.bring end
+		insert(list, ok and v or false)
+	end
+	return list
+end
+
+-- The changes that add most together for what there is to spend. Each step is measured on top of the ones before, and
+-- none may break the character. Two ways of choosing, by gain and by gain for the price; the better end wins.
+local function place(c)
+	if c.kind == "passives" then return "tree" .. c.node, "whole" end
+	if c.slot then return c.slot, (c.kind == "rune" and "rune" .. c.socket) or (c.kind == "anoint" or c.kind == "quality") and c.kind or "whole" end
+	return "gem" .. (c.group or "") .. ":" .. (c.position or ""), c.kind
+end
+function api.combine(p, id)
+	local start = build():SaveDB("code")
+	local function back(xml) main:SetMode("BUILD", false, "", xml); host.frame(); check() end
+	local function worth(v) return (v.dmgPct or 0) * p.damage + (v.ehpPct or 0) * p.defence end
+	local only = {}
+	for _, node in ipairs(p.walks or {}) do only[node] = true end
+	local best
+	for pass, style in ipairs({ "value", "gain" }) do
+		if pass > 1 then back(start) end
+		local _, first = build().calcsTab:GetMiscCalculator()
+		local run = { left = p.budget, steps = array {}, taken = {} }
+		local skip, broken, walks = {}, {}, nil
+		local function rank(s, cost) return style == "gain" and s or s / math.max(cost, p.budget * 0.01) end
+		local function free(c)
+			local at, what = place(c)
+			local used = run.taken[at]
+			return c.cost <= run.left and not (used and (used.whole or used[what] or what == "whole"))
+		end
+		local function take(i, c, v)
+			commit(c)
+			local at, what = place(c)
+			run.taken[at] = run.taken[at] or {}
+			run.taken[at][what] = true
+			run.left = run.left - c.cost
+			insert(run.steps, { index = i - 1, verdict = v })
+		end
+		-- One after the other, each measured on top of the ones before.
+		local function climb()
+			while #run.steps < (p.max or 16) do
+				local b = build()
+				local calc, base = b.calcsTab:GetMiscCalculator()
+				local pick, top, gain
+				-- Taking passives moves the ways to the rest, so these are looked up again each time.
+				if not walks and next(only) and (run.walked or 0) < 4 then
+					walks = {}
+					LOOK.passives({ damage = p.damage, defence = p.defence, only = only }, function(c) c.cost = 0; insert(walks, c) end, calc, base)
+				end
+				for _, c in ipairs(walks or {}) do
+					if (run.walked or 0) < 4 then
+						local ok, v = pcall(weigh, calc, base, c)
+						local s = ok and #v.breaks == 0 and worth(v) or 0
+						if s > 1 and (not top or rank(s, 0) > top) then pick, top, gain = c, rank(s, 0), v end
+					end
+				end
+				for i, c in ipairs(p.list) do
+					local fits = not skip[i] and free(c)
+					-- Turning passives to measure it is slow: only when it could be the one.
+					if fits and c.turn and top then fits = rank(c.score * 1.2, c.cost) > top end
+					if fits then
+						local undo = c.turn and turn(c.turn.from, c.turn.to, c.turn.count)
+						local ok, v = pcall(weigh, undo and b.calcsTab:GetMiscCalculator() or calc, base, c)
+						if undo then undo(); calc = b.calcsTab:GetMiscCalculator() end
+						local s = ok and not v.lost and worth(v) or 0
+						if s < 0.3 then skip[i] = true
+						elseif #v.breaks > 0 then broken[i] = s
+						else
+							broken[i] = nil
+							if not top or rank(s, c.cost) > top then pick, top, gain = i, rank(s, c.cost), v end
+						end
+					end
+				end
+				if not pick then break end
+				if type(pick) == "table" then
+					commit(pick)
+					run.walked, walks = (run.walked or 0) + 1, nil
+					insert(run.steps, { change = pick, verdict = gain })
+				else
+					skip[pick] = true
+					take(pick, p.list[pick], gain)
+				end
+				host.emit(id, floor((pass - 1) * 50 + math.min(1, #run.steps / 10) * 50))
+			end
+		end
+		climb()
+		-- A piece that is worth it but breaks a resistance may pay for the rune that mends it.
+		local order = {}
+		for i, s in pairs(broken) do if s > 4 and free(p.list[i]) and (p.list[i].kind == "item" or p.list[i].kind == "unique") then insert(order, i) end end
+		table.sort(order, function(x, y) return broken[x] > broken[y] end)
+		for n = 1, math.min(#order, 4) do
+			local c = p.list[order[n]]
+			if free(c) and not c.turn then
+				local _, before = build().calcsTab:GetMiscCalculator()
+				local keep = { xml = build():SaveDB("code"), left = run.left, steps = #run.steps, taken = copyTable(run.taken) }
+				take(order[n], c, weigh(build().calcsTab:GetMiscCalculator(), before, c))
+				local whole
+				for _ = 1, 3 do
+					local calc = build().calcsTab:GetMiscCalculator()
+					local pick, top, gain
+					for i, f in ipairs(p.fixers or {}) do
+						if free(f) then
+							local ok, v = pcall(weigh, calc, before, f)
+							if ok and not v.lost then
+								local hurt = 0
+								for _, x in ipairs(v.breaks) do hurt = hurt + (x.missing or x.from - x.to) end
+								local s = worth(v) - hurt * 3 - f.cost / p.budget
+								if not top or s > top then pick, top, gain = i, s, v end
+							end
+						end
+					end
+					if not pick then break end
+					take(#p.list + pick, p.fixers[pick], gain)
+					if #gain.breaks == 0 then whole = worth(gain) > 1; break end
+				end
+				if not whole then
+					back(keep.xml)
+					run.left, run.taken = keep.left, keep.taken
+					while #run.steps > keep.steps do table.remove(run.steps) end
+				end
+			end
+		end
+		climb()
+		local _, last = build().calcsTab:GetMiscCalculator()
+		local v = verdict(first, last)
+		v.sides = sides(first, last)
+		if #run.steps > 0 and (not best or worth(v) > best.score) then
+			best = { score = worth(v), verdict = v, steps = run.steps, spent = p.budget - run.left, xml = build():SaveDB("code"), stats = numbers(build().calcsTab.mainOutput) }
+		end
+	end
+	return best or { steps = array {} }
+end
+
 ---------------------------------------------------------------- better pieces
 
 -- PoB measures what every modifier is worth in a slot and writes with it the
 -- weighted search of the official trade site.
 local generator
+-- What the piece worn now holds up: whatever takes its place has to bring at least this.
+local function needs(slot)
+	local calc, base = build().calcsTab:GetMiscCalculator()
+	if not build().itemsTab.items[slot.selItemId] then return nil end
+	local ok, out = pcall(tryOn, calc, slot, nil)
+	if not ok then return nil end
+	local list = {}
+	for _, b in ipairs(breaks(base, out)) do
+		list[b.what] = b.from and b.from - b.to or b.missing - math.max(0, b.what == "Spirit" and -(base.SpiritUnreserved or 0) or (base["Req" .. b.what] or 0) - (base[b.what] or 0))
+	end
+	return list
+end
 function api.search(p, id)
 	local b = build()
 	local tab = b.itemsTab
@@ -785,7 +1351,7 @@ function api.search(p, id)
 		if i > 40 then break end
 		insert(mods, { id = w.tradeModId, weight = num(w.weight), gain = num(w.meanStatDiff) })
 	end
-	return { query = query, mods = mods }
+	return { query = query, mods = mods, needs = needs(slot) }
 end
 
 ---------------------------------------------------------------------- library

@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { digest, DIVINE, EXALTED, CHAOS } from '../src/main/market.js'
-import { absorb, waitFor, readLimits, findStat, itemText, itemQuery, shape } from '../src/main/trade.js'
+import { findStat, itemText, itemQuery, shape, gather } from '../src/main/trade.js'
+import { absorb, createSite, readLimits, waitFor } from '../src/main/site.js'
 import { decode, encode, siteUrl } from '../src/main/builds.js'
 import { parse, Session } from '../src/main/game.js'
 import { mix, readCopied } from '../src/main/app.js'
@@ -27,9 +28,9 @@ test('hits made by other tools count in the window they belong to', () => {
   assert.equal(sent.filter(t => now - t < 60e3).length, 2)
 })
 
-test('the site limits are read from its headers, one below the maximum', () => {
+test('the site limits are read from its headers, with room for others', () => {
   const headers = new Headers({ 'x-rate-limit-rules': 'Ip', 'x-rate-limit-ip': '5:10:60,15:60:300', 'x-rate-limit-ip-state': '1:10:0,3:60:0' })
-  assert.deepEqual(readLimits(headers), { rules: [[4, 10], [14, 60]], used: [[1, 10, 0], [3, 60, 0]] })
+  assert.deepEqual(readLimits(headers), { rules: [[4, 10], [12, 60]], used: [[1, 10, 0], [3, 60, 0]] })
 })
 
 test('modifiers find the statistic of the site', () => {

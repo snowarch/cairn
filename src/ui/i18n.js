@@ -22,6 +22,15 @@ const words = {
   // skills
   supports: ['Supports', 'Supports'], main: ['Main', 'Principal'], add: ['Add', 'Agregar'], replace: ['Replace', 'Reemplazar'], turnOff: ['Turn off', 'Apagar'], turnOn: ['Turn on', 'Encender'], addSkill: ['Add a skill', 'Agregar habilidad'], lineage: ['Lineage', 'Linaje'], measured: ['Measured on this build', 'Medido en tu build'],
   // upgrades
+  nearest: ['The closest on sale', 'Lo más cercano en venta'],
+  sameRunes: ['with the runes and anoint you wear', 'con las runas y la unción que usás'],
+  manaRegen: ['Mana regeneration', 'Regeneración de maná'],
+  copyList: ['Copy list', 'Copiar lista'], inPlace: ['On your build', 'Puesto en tu build'],
+  analyze: ['Analyze everything', 'Analizar todo'], plan: ['With your budget', 'Con tu presupuesto'], planning: ['Putting it together', 'Armando la mejor combinación'], tryAll: ['Try all of it', 'Probar todo'], measuring: ['Measuring', 'Midiendo'],
+  onSale: ['On sale', 'En venta'], anoints: ['Anoints', 'Unciones'], anointOf: ['Anoint', 'Unción de'], moreOnSale: ['More on sale', 'Más en venta'], breakSomething: ['more break something', 'más rompen algo'],
+  anyCoin: ['Any currency', 'Cualquier moneda'], mainCoins: ['Exalted, chaos or divine', 'Exalted, chaos o divine'], onlyDivine: ['Divine only', 'Solo divine'], onlyExalted: ['Exalted only', 'Solo exalted'], onlyChaos: ['Chaos only', 'Solo chaos'],
+  corruptedToo: ['Corrupted too', 'También corruptos'], onlySafe: ['Without breaking anything', 'Sin romper nada'], givingUp: ['giving up', 'sacando'], thatGiveLess: ['that give less', 'que rinden menos'], gold: ['gold', 'oro'], upTo: ['up to', 'hasta'],
+  inExchange: ['From the Currency Exchange', 'En el Currency Exchange'], copyName: ['Copy the name', 'Copiar el nombre'],
   budget: ['Up to', 'Hasta'], findUpgrades: ['Search', 'Buscar'], everySlot: ['Every slot', 'Todo el equipo'], priority: ['Priority', 'Prioridad'], weighing: ['Weighing modifiers', 'Pesando modificadores'], searching: ['Searching trade', 'Buscando en trade'], rating: ['Trying each item on', 'Probando cada ítem'],
   results: ['results', 'resultados'], cheapest: ['Cheapest', 'Más barato'], perDivine: ['Best for its price', 'Más por su precio'], strongest: ['Strongest', 'Más fuerte'], instant: ['Instant buyout', 'Compra instantánea'], anyStatus: ['Any seller', 'Cualquier vendedor'], onSite: ['On the trade site', 'En el sitio de trade'], nothing: ['Nothing better at this price', 'Nada mejor a este precio'], from: ['from', 'desde'], weights: ['What counts here', 'Lo que cuenta acá'], loses: ['Loses', 'Perdés'], breaksResist: ['Uncaps resistances', 'Baja resistencias'], missingStats: ['Attributes missing', 'Faltan atributos'],
   here: ['Here', 'Acá'], openOffer: ['Open this offer', 'Abrir esta oferta'],
@@ -43,7 +52,8 @@ const words = {
   // settings
   language: ['Language', 'Idioma'], league: ['League', 'Liga'], automatic: ['Automatic', 'Automática'], pobFolder: ['PoB builds folder', 'Carpeta de builds de PoB'], gameLog: ['Game log', 'Log del juego'], choose: ['Choose', 'Elegir'], engine: ['Path of Building', 'Path of Building'], checkUpdate: ['Look for updates', 'Buscar actualización'], upToDate: ['Up to date', 'Al día'], found: ['Found', 'Encontrado'], sources: ['Path of Building Community, GGG, RePoE, poe2scout', 'Path of Building Community, GGG, RePoE, poe2scout'],
   // states
-  downloading: ['Getting Path of Building', 'Bajando Path of Building'], loading: ['Loading', 'Cargando'], retry: ['Try again', 'Reintentar'], offline: ['No connection', 'Sin conexión'], limitUntil: ['Trade asks to wait until', 'Trade pide esperar hasta las'], needsLuajit: ['LuaJIT 2.1 from 2025 or later is missing', 'Falta LuaJIT 2.1 de 2025 o más nuevo'], close: ['Close', 'Cerrar'],
+  downloading: ['Getting Path of Building', 'Bajando Path of Building'], loading: ['Loading', 'Cargando'], retry: ['Try again', 'Reintentar'], offline: ['No connection', 'Sin conexión'], goesOn: ['Goes on by itself in', 'Sigue solo en'], openTrade: ['Open in trade', 'Abrir en trade'],
+  limitUntil: ['Trade asks to wait until', 'Trade pide esperar hasta las'], needsLuajit: ['LuaJIT 2.1 from 2025 or later is missing', 'Falta LuaJIT 2.1 de 2025 o más nuevo'], close: ['Close', 'Cerrar'],
 }
 let index = 0
 export const setLanguage = code => { index = code === 'es' ? 1 : 0; document.documentElement.lang = code }

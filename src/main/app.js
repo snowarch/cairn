@@ -7,6 +7,8 @@ import { Engine, update, installedVersion } from './engine.js'
 import * as data from './data.js'
 import * as market from './market.js'
 import * as trade from './trade.js'
+import { openSite } from './site.js'
+import * as improve from './improve.js'
 import * as builds from './builds.js'
 import * as game from './game.js'
 
@@ -73,6 +75,11 @@ export function createApp(emit = () => {}) {
     await jobs.call('open', { name: build.name, xml: build.xml })
     jobsRevision = target
   }
+  const opened = openSite()
+  let verdicts = { revision: null, of: new Map() }
+  let menders = []
+  const bare = ({ verdict, buy, offer, ...c }) => c
+  const goal = () => { const { damageWeight: d, defenceWeight: e } = getSettings(); return { damage: d / (d + e), defence: e / (d + e) } }
   let queue = Promise.resolve()
   // Long measurements run one after the other, each on the build as it is when its turn comes.
   const measure = (method, params, onPartial) => (queue = queue.catch(() => {}).then(async () => { await sync(); return jobs.call(method, params, onPartial) }))
@@ -112,9 +119,9 @@ export function createApp(emit = () => {}) {
 
   /* ------------------------------------------------------------------ api */
 
-  const EDITS = new Set(['set', 'equip', 'allocate', 'retree', 'modernize', 'class', 'gem'])
+  const EDITS = new Set(['set', 'perform', 'equip', 'allocate', 'retree', 'modernize', 'class', 'gem'])
   const MEASURES = new Set(['skills', 'weights', 'power', 'supports', 'rate'])
-  const READS = new Set(['item', 'compare', 'node', 'gemdetail'])
+  const READS = new Set(['item', 'compare', 'detail', 'node', 'gemdetail'])
 
   const api = {
     async boot() {
@@ -227,27 +234,86 @@ export function createApp(emit = () => {}) {
 
     // What to buy for a slot, up to a price in Exalted Orbs. PoB weighs every modifier for this build; the site
     // finds pieces that have the ones that count, and each of them is then tried on.
-    async upgrades({ slot, price, status = 'securable', here, light }, progress) {
+    async upgrades({ slot, price, coin = null, status = 'securable', corrupted = true, here, light, depth, again }, progress) {
       const { damageWeight, defenceWeight } = getSettings()
-      const { query, mods } = await measure('search', { slot, damage: damageWeight, defence: defenceWeight }, () => progress?.('weighing'))
+      const { query, mods, needs } = await measure('search', { slot, damage: damageWeight, defence: defenceWeight }, () => progress?.('weighing'))
       const where = await league()
       query.status = { option: status }
       delete query.filters.misc_filters
-      if (price) query.filters.trade_filters = { filters: { price: { max: price } } }
+      // The site takes few filters: what the character has no level for is left out here.
+      const { req_filters } = query.filters
+      delete query.filters.req_filters
+      const level = o => +(o.raw.match(/^LevelReq: (\d+)/m)?.[1] ?? 0) <= build.snapshot.level
+      if (!corrupted) query.filters.misc_filters = { filters: { corrupted: { option: 'false' } } }
+      // One listing of each seller, and the price in the coin asked for: the site compares the rest in Exalted Orbs.
+      const now = await market.rates(where)
+      const most = price && (now[coin] ? { max: Math.floor(price / now[coin] * 100) / 100, option: coin } : { max: Math.round(price), ...(coin && { option: coin }) })
+      query.filters.trade_filters = { filters: { collapse: { option: 'true' }, ...(most && { price: most }) } }
       // With an account signed in the site takes the whole weighted search; without one, only a few filters.
-      const whole = trade.link(where, { query, sort: { 'statgroup.0': 'desc' } })
+      const whole = trade.link(where, { query: { ...query, filters: { ...query.filters, req_filters } }, sort: { 'statgroup.0': 'desc' } })
       const worth = await trade.describeStats(mods)
       if (!here) return { link: whole, mods: worth }
+      const site = await opened
+      const kind = `${where} ${query.filters.type_filters?.filters.category?.option ?? slot}`
+      const rated = async () => {
+        const list = (await priced(where, site.seen(kind))).filter(o => o.price && level(o) && (!price || o.price <= price * 1.02) && (status !== 'securable' || o.instant) && (corrupted || !o.corrupted) && (!coin || coin.split('_').includes(o.currency)))
+        if (verdicts.revision !== revision) verdicts = { revision, of: new Map() }
+        const { of } = verdicts
+        const fresh = list.filter(o => !of.has(`${slot} ${o.id}`))
+        if (fresh.length) {
+          progress?.('rating')
+          const answers = await measure('weigh', { list: fresh.map(o => ({ kind: 'item', slot, raw: o.raw })), ...goal() })
+          fresh.forEach((o, i) => of.set(`${slot} ${o.id}`, answers[i] || null))
+        }
+        const shop = await improve.prices(where)
+        return list.flatMap(o => {
+          const verdict = of.get(`${slot} ${o.id}`)
+          return verdict ? [{ ...o, ...shop.of({ kind: 'item', price: o.price, bring: verdict.bring }), verdict }] : []
+        })
+      }
+      // What was seen a while ago comes at once, measured on the build as it is now, and what is new after it.
+      const known = await rated()
+      if (again) return { link: whole, mods: worth, offers: known }
+      if (known.length) progress?.({ offers: known, mods: worth, link: whole })
       progress?.('searching')
       const must = await granting(slot)
-      const found = await trade.candidates(where, query.filters, status, worth, { light, must })
-      if (!found.length && must.length && price) {
-        const [from] = await priced(where, [await trade.cheapest(where, query.filters, status, must)].filter(Boolean))
-        return { link: whole, mods: worth, offers: [], from: from?.price }
+      const { until, more } = await trade.gather(site, where, { filters: query.filters, status, mods: worth, must, needs, light, depth, kind })
+      const offers = await rated()
+      let from = null
+      if (!offers.length && !until && must.length && price) [from] = await priced(where, [await trade.cheapest(site, where, query.filters, status, must).catch(() => null)].filter(Boolean))
+      return { link: whole, mods: worth, offers, until, more, from: from?.price }
+    },
+    // The rest of what could be better, each kind as soon as it is measured.
+    async ideas({ kinds = improve.KINDS } = {}, progress) {
+      const { damage, defence } = goal()
+      const shop = await improve.prices(await league())
+      const all = []
+      for (const kind of kinds) {
+        const { list, fixers } = await measure('ideas', { kind, names: shop.names, damage, defence }, share => progress?.({ kind, share }))
+        const priced = list.flatMap(c => { const bill = shop.of(c); return bill ? [{ ...c, ...bill }] : [] })
+        // Runes that add nothing alone, for when something else needs the resistance.
+        if (kind === 'rune') menders = fixers.flatMap(c => { const bill = shop.of(c); return bill ? [{ ...c, ...bill }] : [] })
+        all.push(...priced)
+        progress?.({ kind, share: 100, list: priced })
       }
-      progress?.('rating')
-      const verdicts = found.length ? await measure('rate', { items: found.map(o => o.raw), slot }) : []
-      return { link: whole, mods: worth, offers: await priced(where, found.map((o, i) => ({ ...o, verdict: verdicts[i] || null })).filter(o => o.verdict)), until: found.until }
+      return all
+    },
+    // The best of all of it together for what there is to spend.
+    async combine({ list, budget }, progress) {
+      const { damage, defence } = goal()
+      const worth = c => (c.verdict.dmgPct ?? 0) * damage + (c.verdict.ehpPct ?? 0) * defence
+      // The strongest and the best value of every place, so that no kind crowds out the others.
+      const places = Map.groupBy(list.filter(c => c.kind !== 'passives' && c.cost <= budget && worth(c) > 0.3).map(c => ({ ...c, score: worth(c) })), c => `${c.slot ?? c.group ?? 'tree'} ${c.kind} ${c.socket ?? ''}`)
+      const best = (group, by) => [...group].sort((a, b) => by(b) - by(a)).slice(0, 6)
+      const chosen = [...places.values()].flatMap(group => [...new Set([...best(group, c => c.score), ...best(group, c => c.score / Math.max(c.cost, budget * 0.01))])])
+      const mend = menders.filter(c => c.cost <= budget / 2)
+      const walks = list.filter(c => c.kind === 'passives').map(c => c.node)
+      if (!chosen.length && !walks.length) return { steps: [] }
+      const found = await alone(async () => {
+        await jobs.call('open', { name: build.name, xml: build.xml })
+        return jobs.call('combine', { list: chosen.map(bare), fixers: mend.map(bare), walks, budget, damage, defence }, progress)
+      })
+      return { ...found, steps: found.steps.map(s => ({ ...(s.change ? { ...s.change, buy: [] } : [...chosen, ...mend][s.index]), verdict: s.verdict })) }
     },
     async similar({ raw, item, share = 0.8 }) {
       item ??= await live.call('item', { raw })
@@ -278,8 +344,14 @@ export function createApp(emit = () => {}) {
       const where = await league()
       const query = trade.itemQuery(item, filters, { count, status })
       if (!here) return { link: trade.link(where, query) }
-      const found = await trade.search(where, query)
-      return { link: found.link, total: found.total, offers: await priced(where, await trade.offers(found.id, found.ids.slice(0, 10))) }
+      const site = await opened
+      try {
+        const found = await site.search(where, query)
+        return { link: found.link, total: found.total, offers: await priced(where, await site.offers(found, found.ids.slice(0, 10))) }
+      } catch (error) {
+        if (!error.until) throw error
+        return { link: trade.link(where, query), until: error.until }
+      }
     },
     async uniqueLink({ name, base }) { return trade.link(await league(), trade.itemQuery({ rarity: 'UNIQUE', title: name, base })) },
     // Where others play this class: the page is opened for the player, never read by the app.

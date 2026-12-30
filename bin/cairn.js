@@ -83,7 +83,8 @@ const commands = {
     if (!price) throw new Error('Price as 50ex or 2div')
     await current()
     const rates = await api.rates()
-    const { offers, link } = await api.upgrades({ slot: args.join(' '), price: +price[1] * (price[2] === 'div' ? rates.divine : 1), here: getSettings().trade === 'here' })
+    const { offers, link, until } = await api.upgrades({ slot: args.join(' '), price: +price[1] * (price[2] === 'div' ? rates.divine : 1), here: getSettings().trade === 'here' })
+    if (until) console.error(`The trade site asks to wait until ${new Date(until).toLocaleTimeString()}; these were seen before. ${link}`)
     return offers ? offers.filter(o => !o.verdict.lost).sort((a, b) => -ascending(a.verdict, b.verdict)).slice(0, 15).map(o => ({ name: o.name, base: o.base, exalted: o.price, ...o.verdict, mods: o.mods.map(m => m.text), seller: o.seller })) : { link }
   },
   async price() {

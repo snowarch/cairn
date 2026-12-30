@@ -81,6 +81,22 @@ test('passives: the way there is counted apart from the node, and every step can
   view = await engine('allocate', { ids: [info.path[0]], toggle: true })
 })
 
+test('a plan stays within its price, breaks nothing and is worth what it says', async () => {
+  const wand = more => WAND.replace('90%', `${more}%`)
+  const item = (slot, raw, cost) => ({ kind: 'item', slot, raw, cost, verdict: { dmgPct: 10, ehpPct: 0 } })
+  const before = damage(view)
+  const plan = await api.combine({ budget: 100, list: [
+    item('Weapon 1', wand(120), 40), item('Weapon 1', wand(400), 900),
+    item('Ring 1', 'Rarity: Rare\nTest Loop\nTopaz Ring\nItem Level: 80\nImplicits: 0\n30% increased Lightning Damage', 30),
+    // More damage than anything else, and nobody here has the strength for it.
+    item('Helmet', 'Rarity: Rare\nTest Helm\nWarrior Greathelm\nItem Level: 80\nImplicits: 0\n300% increased Spell Damage\n+300 to maximum Life', 10),
+  ] })
+  assert.deepEqual(plan.steps.map(s => s.slot).sort(), ['Ring 1', 'Weapon 1'])
+  assert.equal(plan.spent, 70)
+  view = await api.adopt({ xml: plan.xml, parts: ['items', 'skills', 'tree'] })
+  assert.ok(Math.abs((damage(view) / before - 1) * 100 - plan.verdict.dmgPct) < 0.5)
+})
+
 test('the log of the game keeps the passives up to date', async () => {
   const folder = join(process.env.CAIRN_HOME, 'fake-game')
   mkdirSync(folder, { recursive: true })

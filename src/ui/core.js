@@ -8,7 +8,7 @@ export { useMemo, useCallback, useLayoutEffect, render } from './vendor/preact.j
 /* ---- state ---- */
 export const state = {
   page: 'character', build: null, builds: [], settings: {}, art: { bases: {}, uniques: {}, gems: {} }, rates: null, league: null, session: null,
-  slot: null, panel: null, notice: null, busy: 0, stage: 'loading', progress: null,
+  slot: null, panel: null, notice: null, look: null, busy: 0, stage: 'loading', progress: null,
 }
 const listeners = new Set()
 export function set(patch) { Object.assign(state, patch); for (const l of listeners) l() }
@@ -87,6 +87,13 @@ export function Price({ value, per }) {
 export const Heading = ({ children, side }) => html`<header class="heading"><h2>${children}</h2><i />${side}</header>`
 export const Busy = ({ text }) => html`<div class="busy"><i /><span>${text ?? t('loading')}</span></div>`
 export const Failure = ({ error, retry }) => html`<div class="failure"><span>${explain(error)}</span>${retry && html`<button onClick=${retry}>${t('retry')}</button>`}</div>`
+// The trade site asked to wait: it goes on by itself, and meanwhile the search is a click away.
+export function Later({ until, link }) {
+  const [, tick] = useState(0)
+  useEffect(() => { const timer = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(timer) }, [])
+  const left = Math.max(0, Math.ceil((until - Date.now()) / 1000))
+  return html`<div class="later"><span>${t('goesOn')} <b>${left < 100 ? `${left} s` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}</b></span>${link && html`<button class="button small" onClick=${() => openLink(link)}>${t('openTrade')}</button>`}</div>`
+}
 export const Tabs = ({ value, options, onChange }) => html`<div class="tabs" role="tablist">${options.map(([id, label]) => html`
   <button role="tab" aria-selected=${id === value} class=${id === value ? 'on' : ''} onClick=${() => onChange(id)}>${label}</button>`)}</div>`
 
