@@ -95,5 +95,5 @@ function Detail({ offer: o }) {
 function Weights({ mods, link }) {
   const top = Math.max(...mods.map(m => m.gain))
   return html`<section><${Heading} side=${link && html`<button class="button small" onClick=${() => openLink(link)}>${t('onSite')}</button>`}>${t('weights')}<//>
-    <div class="weights">${mods.filter(m => m.gain > 0 && !m.id.startsWith('enchant')).map(m => html`<p><span>${m.text.replace('#', m.typical ?? '#')}</span><span class="meter"><i style=${{ width: `${m.gain / top * 100}%` }} /></span></p>`)}</div></section>`
+    <div class="weights">${mods.filter(m => m.gain > 0 && m.id.startsWith('explicit') && !m.text.startsWith('explicit')).slice(0, 16).map(m => html`<p><span>${m.text.replace('#', m.typical ?? '#')}</span><span class="meter"><i style=${{ width: `${m.gain / top * 100}%` }} /></span></p>`)}</div></section>`
 }

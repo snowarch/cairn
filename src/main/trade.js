@@ -1,5 +1,5 @@
 // The official trade site: links to it, and its search when the player asks for results here.
-import { cached, request } from './store.js'
+import { cached, inData, readJson, request, save } from './store.js'
 import { plain } from './data.js'
 
 const SITE = 'https://www.pathofexile.com'
@@ -9,9 +9,12 @@ export const link = (league, query) => `${SITE}/trade2/search/poe2/${encodeURICo
 export const savedLink = (league, id) => `${SITE}/trade2/search/poe2/${encodeURIComponent(league)}/${id}`
 
 /* The site answers with its limits in the headers: "hits:seconds:penalty" per rule, and how many are used. */
-const limits = {}
+// What was sent is kept on disk, because the window and the command line spend the same allowance.
+const limitsPath = inData('cache', 'trade-limits.json')
+const limits = await readJson(limitsPath, {})
 async function turn(kind) {
   const limit = limits[kind] ??= { rules: [[3, 5]], sent: [], until: 0 }
+  if (limit.until - Date.now() > 20e3) throw Object.assign(new Error('limit'), { until: limit.until })
   for (;;) {
     const now = Date.now()
     let wait = limit.until - now
@@ -24,6 +27,7 @@ async function turn(kind) {
   }
   limit.sent.push(Date.now())
   limit.sent = limit.sent.slice(-200)
+  save(limitsPath, JSON.stringify(limits))
   return limit
 }
 export function readLimits(headers) {
@@ -58,7 +62,8 @@ async function ask(kind, url, options) {
   if (response.status === 429) {
     console.error('trade limit', kind, response.headers.get('x-rate-limit-ip'), response.headers.get('x-rate-limit-ip-state'), response.headers.get('retry-after'))
     limit.until = Date.now() + (Number(response.headers.get('retry-after')) || 60) * 1000
-    const error = new Error('limit'); error.until = limit.until; throw error
+    save(limitsPath, JSON.stringify(limits))
+    throw Object.assign(new Error('limit'), { until: limit.until })
   }
   const body = await response.json().catch(() => null)
   if (!response.ok) throw new Error(body?.error?.message ?? `HTTP ${response.status}`)
@@ -87,31 +92,34 @@ export async function offers(searchId, ids) {
   return out
 }
 
-// Pieces with the modifiers that count most: the cheapest, the dearest within the price, and the best rolls of the first one.
-let width = 8
+// Pieces with the modifiers that count most: the cheapest, the dearest within the price, and the best rolls.
+// The site takes eight filters from someone who is not signed in, so a second search covers the ones left out.
+const WIDTH = 8
+const RARE = /^(Legacy of |#% increased bonuses gained from )/
 export async function candidates(league, filters, status, mods, { light, must = [] } = {}) {
-  const explicit = mods.filter(m => m.id.startsWith('explicit.') && m.gain > 0)
-  const ask = (size, min, sort) => search(league, {
-    query: { status: { option: status }, filters, stats: [{ type: 'count', value: { min: Math.min(min, size) }, filters: explicit.slice(0, size).map(m => ({ id: m.id, value: { min: Math.floor(m.gain / m.weight * 0.6 * 100) / 100 } })) }, ...(must.length ? [{ type: 'and', filters: must.map(id => ({ id })) }] : [])] }, sort,
-  })
-  const attempt = async (min, sort) => {
-    for (;;) {
-      try { return await ask(Math.min(width, explicit.length), min, sort) } catch (error) {
-        if (!/complex/i.test(error.message) || width <= 3) throw error
-        width--
-      }
-    }
+  const useful = mods.filter(m => m.id.startsWith('explicit.') && m.gain > 0 && !RARE.test(m.text))
+  const ask = (stats, sort) => search(league, { query: { status: { option: status }, filters, stats: [stats] }, sort })
+  const found = []
+  if (must.length) {
+    const with_ = { type: 'and', filters: must.map(id => ({ id })) }
+    found.push(await ask(with_, { price: 'desc' }))
+    if (found[0].total > 20) for (const m of useful.slice(0, light ? 1 : 3)) found.push(await ask(with_, { [`stat.${m.id}`]: 'desc' }))
+  } else if (useful.length) {
+    const some = (list, min) => ({ type: 'count', value: { min: Math.min(min, list.length) }, filters: list.map(m => ({ id: m.id, value: { min: Math.floor(m.gain / m.weight * 0.6 * 100) / 100 } })) })
+    const top = useful.slice(0, WIDTH)
+    const others = [...useful.slice(0, 3), ...useful.slice(WIDTH, WIDTH * 2 - 3)]
+    let min = 4, first
+    do first = await ask(some(top, --min), { price: light ? 'desc' : 'asc' }); while (first.total < 5 && min > 1)
+    found.push(first)
+    if (!light && first.total > 20) found.push(await ask(some(top, min), { price: 'desc' }), await ask(some(top, min), { [`stat.${top[0].id}`]: 'desc' }))
+    if (!light && others.length > 3) found.push(await ask(some(others, Math.max(2, min)), { price: 'desc' }))
   }
-  if (!explicit.length) return []
-  let min = 4, first
-  do first = await attempt(--min, { price: light ? 'desc' : 'asc' }); while (first.total < 5 && min > 1)
-  const rest = !light && first.total > 20 ? [await attempt(min, { price: 'desc' }), await attempt(min, { [`stat.${explicit[0].id}`]: 'desc' })] : []
   const seen = new Set()
   const out = []
-  for (const found of [first, ...rest]) {
-    const ids = found.ids.slice(0, 20).filter(id => !seen.has(id))
+  for (const { id: search, ids: all } of found) {
+    const ids = all.slice(0, 20).filter(id => !seen.has(id))
     for (const id of ids) seen.add(id)
-    out.push(...await offers(found.id, ids))
+    out.push(...await offers(search, ids))
   }
   return out
 }
@@ -194,7 +202,7 @@ const OPPOSITE = [['reduced', 'increased'], ['less', 'more']]
 export function findStat(all, mod, local) {
   const value = [...mod.text.matchAll(/[+-]?\d+(?:\.\d+)?/g)].map(m => Number(m[0]))
   const mean = value.length === 2 && /# to #/.test(shape(mod.text)) ? (value[0] + value[1]) / 2 : value[0]
-  const kinds = mod.kind === 'explicit' ? [mod.fractured && 'fractured', mod.desecrated && 'desecrated', 'explicit'] : [mod.kind]
+  const kinds = mod.text.startsWith('Grants Skill') ? ['skill'] : mod.kind === 'explicit' ? [mod.fractured && 'fractured', mod.desecrated && 'desecrated', 'explicit'] : [mod.kind]
   for (const kind of kinds.filter(Boolean)) {
     const list = all[kind]
     if (!list) continue
@@ -210,7 +218,7 @@ export function findStat(all, mod, local) {
 
 export async function statsOf(mods) {
   const all = await stats()
-  return mods.map(m => findStat(all, m)?.id).filter(Boolean)
+  return mods.map(m => findStat(all, m)?.id).filter(Boolean).sort((a, b) => b.startsWith('skill') - a.startsWith('skill'))
 }
 
 const RESIST = /^\+?(\d+)% to (?:(Fire|Cold|Lightning) and (Fire|Cold|Lightning) Resistances|(Fire|Cold|Lightning|all Elemental) Resistances?)$/

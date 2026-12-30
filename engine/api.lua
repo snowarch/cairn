@@ -782,7 +782,7 @@ function api.search(p, id)
 	if problem then error(problem, 0) end
 	local mods = array {}
 	for i, w in ipairs(generator.modWeights) do
-		if i > 14 then break end
+		if i > 40 then break end
 		insert(mods, { id = w.tradeModId, weight = num(w.weight), gain = num(w.meanStatDiff) })
 	end
 	return { query = query, mods = mods }

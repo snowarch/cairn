@@ -67,6 +67,7 @@ async function ready() {
   const last = boot.builds.find(b => b.id === boot.settings.last) ?? boot.builds[0]
   if (last) await change(() => call('open', { id: last.id }))
   document.documentElement.dataset.ready = 'yes'
+  window.cairn.ready()
 }
 render(html`<${App} />`, document.getElementById('app'))
 ready()

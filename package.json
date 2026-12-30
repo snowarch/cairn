@@ -1,13 +1,31 @@
 {
   "name": "cairn",
+  "productName": "Cairn",
   "version": "0.1.0",
-  "description": "Companion for Path of Exile 2: your build, what to buy next and what it costs.",
+  "description": "Companion for Path of Exile 2: your build measured, what to buy next and what it costs.",
   "type": "module",
   "main": "src/main/main.js",
+  "bin": { "cairn": "bin/cairn.js" },
   "scripts": {
     "start": "electron .",
-    "test": "node --test"
+    "test": "node --test",
+    "luajit": "bash scripts/luajit.sh",
+    "dist": "npm run luajit && electron-builder --publish never"
+  },
+  "engines": { "node": ">=24" },
+  "devDependencies": {
+    "electron": "^43.0.0",
+    "electron-builder": "^26.0.0"
   },
   "license": "MIT",
-  "private": true
+  "private": true,
+  "build": {
+    "appId": "app.cairn.poe2",
+    "files": ["src", "engine", "assets/icon.png", "package.json", "LICENSE", "THIRD_PARTY.md"],
+    "asarUnpack": ["engine"],
+    "extraResources": [{ "from": "vendor/luajit", "to": "luajit" }],
+    "linux": { "target": "AppImage", "category": "Game", "icon": "assets/icon.png" },
+    "win": { "target": "nsis", "icon": "assets/icon.png" },
+    "mac": { "target": "dmg", "category": "public.app-category.games", "icon": "assets/icon.png" }
+  }
 }

@@ -19,7 +19,8 @@ const core = createApp((event, payload) => window?.webContents.send('event', eve
 // `cairn --check` shows the item in the clipboard; anything else that looks like a build is opened.
 function handleArguments(list) {
   const args = list.slice(app.isPackaged ? 1 : 2)
-  if (args.includes('--check')) window.webContents.send('event', 'check', clipboard.readText())
+  const check = args.find(a => a === '--check' || a.startsWith('--check='))
+  if (check) window.webContents.send('event', 'check', check === '--check' ? clipboard.readText() : Buffer.from(check.slice(8), 'base64').toString())
   const target = args.find(a => /^pob2?:/.test(a) || /\.(build|xml)$/.test(a))
   if (target) window.webContents.send('event', 'open', target)
 }
@@ -73,7 +74,7 @@ else {
     window.on('close', () => { if (!window.isMaximized()) save(inData('window.json'), JSON.stringify(window.getBounds())) })
     window.webContents.setWindowOpenHandler(({ url }) => { open(url); return { action: 'deny' } })
     window.webContents.on('will-navigate', (event, url) => { if (!url.startsWith('cairn://app/')) event.preventDefault() })
-    window.webContents.once('did-finish-load', () => handleArguments(process.argv))
+    ipcMain.once('ready', () => handleArguments(process.argv))
     if (process.env.CAIRN_DEBUG) window.webContents.openDevTools({ mode: 'detach' })
     await window.loadURL('cairn://app/index.html')
   })

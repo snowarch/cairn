@@ -238,7 +238,7 @@ export function createApp(emit = () => {}) {
       const worth = await trade.describeStats(mods)
       if (!here) return { link: whole, mods: worth }
       progress?.('searching')
-      const found = await trade.candidates(where, query.filters, status, mods, { light, must: await granting(slot) })
+      const found = await trade.candidates(where, query.filters, status, worth, { light, must: await granting(slot) })
       progress?.('rating')
       const verdicts = found.length ? await measure('rate', { items: found.map(o => o.raw), slot }) : []
       return { link: whole, mods: worth, offers: await priced(where, found.map((o, i) => ({ ...o, verdict: verdicts[i] || null })).filter(o => o.verdict)) }
@@ -306,7 +306,7 @@ export function createApp(emit = () => {}) {
     const main = groups.find(g => g.main)
     const worn = items.find(i => i.slot === slot)?.item
     if (!worn || main?.itemId !== worn.id) return []
-    return trade.statsOf(worn.mods.filter(m => m.text.includes(skill)))
+    return (await trade.statsOf(worn.mods.filter(m => m.text.includes(skill)))).slice(0, 1)
   }
 
   async function priced(where, list) {

@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // The same answers as the window, as JSON, for a terminal or an assistant.
-import { readFileSync, existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { execFileSync, spawn } from 'node:child_process'
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
+import { delimiter, join, resolve } from 'node:path'
 import { createApp } from '../src/main/app.js'
-import { getSettings } from '../src/main/store.js'
+import { getSettings, root } from '../src/main/store.js'
 
 const HELP = `cairn <command>
 
+  open                         the window
+  check                        the window with the item in the clipboard; bind it to a key
   builds                       saved builds
   import <link|code|file>      read a character and make it the current one
   use <id>                     make a saved build the current one
@@ -22,16 +25,33 @@ const HELP = `cairn <command>
 `
 const [command, ...args] = process.argv.slice(2)
 const { api, stop } = createApp()
-const print = value => console.log(typeof value === 'string' ? value : JSON.stringify(value, null, 2))
+const print = value => value !== '' && console.log(typeof value === 'string' ? value : JSON.stringify(value, null, 2))
 const current = async () => {
   const list = await api.builds()
   const entry = list.find(b => b.id === getSettings().last) ?? list[0]
   if (!entry) throw new Error('No build yet: cairn import <link>')
   return (await api.open({ id: entry.id })).snapshot
 }
+function electron(...extra) {
+  const local = join(root, 'node_modules/.bin/electron')
+  const found = existsSync(local) ? local : process.env.PATH.split(delimiter).flatMap(dir => { try { return readdirSync(dir).filter(f => /^electron\d*(\.exe)?$/.test(f)).map(f => join(dir, f)) } catch { return [] } })
+    .sort((a, b) => (+b.match(/(\d*)(\.exe)?$/)[1] || 0) - (+a.match(/(\d*)(\.exe)?$/)[1] || 0))[0]
+  if (!found) throw new Error('Electron is missing: npm install')
+  spawn(found, [root, ...extra], { detached: true, stdio: 'ignore' }).unref()
+  return ''
+}
+// Under Wayland only the window in front may read the clipboard, so it is read here.
+function clipboard() {
+  for (const [command, ...args] of [['wl-paste', '--no-newline'], ['xclip', '-selection', 'clipboard', '-o']]) {
+    try { return execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }) } catch {}
+  }
+  return null
+}
 const ascending = (a, b) => (a.dmgPct ?? 0) + (a.ehpPct ?? 0) - (b.dmgPct ?? 0) - (b.ehpPct ?? 0)
 
 const commands = {
+  open: () => electron(),
+  check() { const text = clipboard(); return electron(text === null ? '--check' : `--check=${Buffer.from(text).toString('base64')}`) },
   builds: () => api.builds(),
   async import() { const [text] = args; return (await api.import(existsSync(text) ? { path: resolve(text) } : { text })).snapshot.stats },
   async use() { return (await api.open({ id: args[0] })).snapshot.stats },

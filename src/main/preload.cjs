@@ -10,5 +10,6 @@ contextBridge.exposeInMainWorld('cairn', {
     if (onProgress) progress.set(id, onProgress)
     try { return await ipcRenderer.invoke('call', id, method, params) } finally { progress.delete(id) }
   },
+  ready: () => ipcRenderer.send('ready'),
   on: listener => { ipcRenderer.on('event', (_, event, payload) => listener(event, payload)) },
 })
