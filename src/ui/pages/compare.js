@@ -16,16 +16,28 @@ export function Compare() {
   const [tab, setTab] = useState('gear')
   const load = async params => {
     setBusy(true)
-    try { set({ target: await call('target', params) }) } catch (error) { say(error.message === 'import' ? t('cantRead') : explain(error)) } finally { setBusy(false) }
+    try { set({ target: await call('target', params) }) } catch (error) { say(explain(error)) } finally { setBusy(false) }
   }
   const others = state.builds.filter(b => b.id !== build.id)
   return html`<div class="page">
     <form class="toolbar" onSubmit=${e => { e.preventDefault(); if (text.trim()) load({ text }) }}>
       <input type="text" style="flex:1;max-width:560px" placeholder=${t('importHint')} value=${text} onInput=${e => setText(e.target.value)} />
       <button class="button primary" disabled=${!text.trim() || busy}>${t('compare')}</button>
-      ${others.length > 0 && html`<select onChange=${e => { if (e.target.value) load({ id: e.target.value }) }}><option value="">${t('recent')}</option>${others.map(b => html`<option value=${b.id}>${b.name || b.class}</option>`)}</select>`}
+      ${target && others.length > 0 && html`<select onChange=${e => { if (e.target.value) load({ id: e.target.value }) }}><option value="">${t('recent')}</option>${others.map(b => html`<option value=${b.id}>${b.name || b.class}</option>`)}</select>`}
     </form>
-    ${busy ? html`<${Busy} />` : target && html`<${Result} key=${build.revision} target=${target} tab=${tab} setTab=${setTab} />`}
+    ${busy ? html`<${Busy} />` : target ? html`<${Result} key=${build.revision} target=${target} tab=${tab} setTab=${setTab} />` : html`<${Choose} load=${load} others=${others} />`}
+  </div>`
+}
+
+// Nothing chosen yet: the player's own builds, and where others play this class.
+function Choose({ load, others }) {
+  const { build } = useStore()
+  const pob = useLoad(() => call('pobBuilds'), [])
+  const who = build.snapshot.ascendancy ?? build.snapshot.class
+  return html`<div class="choose">
+    ${others.length > 0 && html`<${Heading}>${t('recent')}<//><div class="builds">${others.map(b => html`<div key=${b.id}><button onClick=${() => load({ id: b.id })}><b>${b.name || b.class}</b><small>${b.class} ${b.level} · ${b.skill ?? ''}</small><span class="num"><b>${short(b.damage)}</b></span></button></div>`)}</div>`}
+    ${pob.data?.length > 0 && html`<${Heading}>${t('fromPob')}<//><div class="builds">${pob.data.slice(0, 12).map(b => html`<div key=${b.path}><button onClick=${() => load({ path: b.path })}><b>${b.name}</b><small /><span /></button></div>`)}</div>`}
+    <button class="button" onClick=${async () => openLink(await call('othersLink', { who }))}>${who} ${t('onNinja')}</button>
   </div>`
 }
 

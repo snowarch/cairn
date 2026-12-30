@@ -6,17 +6,17 @@ import { homedir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { inData, getSettings, readJson, request, save } from './store.js'
 
-/* The sites PoB itself imports from: [address, raw code]. */
+/* The sites PoB itself imports from: [address, raw code]. Not poe.ninja, which keeps its builds to its own
+   site (https://poe.ninja/docs/api): there the player copies the code. */
 const SITES = [
   [/maxroll\.gg\/poe2\/pob\/([\w-]+)/, 'https://maxroll.gg/poe2/api/pob/$1'],
   [/pob\.codes\/b\/([\w-]+)/, 'https://api.pob.codes/$1/raw'],
   [/pobb\.in\/(?:pob\/)?([\w-]+)/, 'https://pobb.in/pob/$1'],
-  [/poe2?\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?([\w-]+)/, 'https://poe.ninja/poe2/pob/raw/$1'],
   [/poe2db\.tw\/pob\/([\w-]+)/, 'https://poe2db.tw/pob/$1/raw'],
   [/pastebin\.com\/(?:raw\/)?(\w+)/, 'https://pastebin.com/raw/$1'],
   [/rentry\.co\/([\w-]+)/, 'https://rentry.co/paste/$1/raw'],
 ]
-const PROTOCOL = { maxroll: 0, pobcodes: 1, pobbin: 2, poeninja: 3, poe2db: 4, pastebin: 5, rentry: 6 }
+const PROTOCOL = { maxroll: 0, pobcodes: 1, pobbin: 2, poe2db: 3, pastebin: 4, rentry: 5 }
 
 export function siteUrl(text) {
   const own = text.match(/^pob2?:[/\\]*(\w+)[/\\]+([\w-]+)/i)
@@ -42,6 +42,7 @@ export const encode = xml => deflateSync(Buffer.from(xml), { level: 9 }).toStrin
 
 // Anything pasted: a link, a PoB code, PoB's XML or a plan of the game.
 export async function read(text) {
+  if (/^\s*((https?:\/\/)?(www\.)?poe2?\.ninja\/|pob2?:[/\\]*poeninja)/i.test(text)) throw new Error('ninja')
   const url = siteUrl(text.trim())
   if (!url) return { ...decode(text), source: null }
   return { ...decode(await (await request(url)).text()), source: { type: 'link', url: text.trim() } }

@@ -35,7 +35,7 @@ export function Upgrades() {
       try {
         const found = await call('upgrades', { slot: name, price, status, here, light: slots.length > 1 }, step => update({ step }))
         if (!here) { if (slots.length === 1) openLink(found.link); update({ links: [...(turn.links ?? []), [name, found.link]], mods: found.mods }); continue }
-        update({ offers: [...turn.offers, ...found.offers.map(o => ({ ...o, slot: name }))], mods: found.mods, link: found.link })
+        update({ offers: [...turn.offers, ...found.offers.map(o => ({ ...o, slot: name }))], mods: found.mods, link: found.link, from: found.from })
       } catch (error) { update({ error }); if (error.until) break }
     }
     update({ working: null })
@@ -63,7 +63,7 @@ export function Upgrades() {
       ${sorted.length > 0 && html`<div class="between"><${Tabs} value=${order} options=${['strongest', 'perDivine', 'cheapest'].map(k => [k, t(k)])} onChange=${setOrder} /><span class="dim">${offers.length} ${t('of')} ${search.offers.length}</span></div>
         <div class="offers ${stale ? 'stale' : ''}">${sorted.map(o => html`<${Offer} key=${o.id} offer=${o} on=${open?.id === o.id} many=${search.slots.length > 1} onClick=${() => setOpen(o)} />`)}</div>`}
       ${!search && html`<div style="height:14px" /><${Worth} onPick=${entry => set({ slot: entry.slot })} />`}
-      ${search && !search.working && !search.links && !search.error && offers.length === 0 && html`<p class="empty">${t('nothing')}</p>`}
+      ${search && !search.working && !search.links && !search.error && offers.length === 0 && html`<p class="empty">${t('nothing')}${search.from && html` · ${t('from')} <${Price} value=${search.from} />`}</p>`}
     </div>
     <aside>${open ? html`<${Detail} key=${open.id + build.revision} offer=${open} />` : search?.mods && html`<${Weights} mods=${search.mods} link=${search.link} />`}</aside>
   </div>`

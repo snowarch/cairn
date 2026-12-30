@@ -12,21 +12,25 @@ export const savedLink = (league, id) => `${SITE}/trade2/search/poe2/${encodeURI
 // What was sent is kept on disk, because the window and the command line spend the same allowance.
 const limitsPath = inData('cache', 'trade-limits.json')
 const limits = await readJson(limitsPath, {})
+// Besides the limits it declares, the site closes the door for ten minutes, browser included, to whoever asks too
+// much in a minute. It does not say how much that is: this stays well under what was seen to be too much.
+const PACE = [[15, 60]]
+export function waitFor(limit, now) {
+  let wait = limit.until - now
+  for (const [hits, seconds] of limit.rules) {
+    const recent = limit.sent.filter(t => now - t < seconds * 1000 + 500)
+    if (recent.length >= hits) wait = Math.max(wait, recent[recent.length - hits] + seconds * 1000 + 500 - now)
+  }
+  return wait
+}
 async function turn(kind) {
   const limit = limits[kind] ??= { rules: [[3, 5]], sent: [], until: 0 }
-  if (limit.until - Date.now() > 20e3) throw Object.assign(new Error('limit'), { until: limit.until })
-  for (;;) {
-    const now = Date.now()
-    let wait = limit.until - now
-    for (const [hits, seconds] of limit.rules) {
-      const recent = limit.sent.filter(t => now - t < seconds * 1000 + 500)
-      if (recent.length >= hits) wait = Math.max(wait, recent[recent.length - hits] + seconds * 1000 + 500 - now)
-    }
-    if (wait <= 0) break
-    await new Promise(done => setTimeout(done, wait))
-  }
-  limit.sent.push(Date.now())
-  limit.sent = limit.sent.slice(-200)
+  const pace = limits.all ??= { sent: [], until: 0 }
+  pace.rules = PACE
+  const until = Math.max(limit.until, pace.until)
+  if (until - Date.now() > 20e3) throw Object.assign(new Error('limit'), { until })
+  for (let wait; (wait = Math.max(waitFor(limit, Date.now()), waitFor(pace, Date.now()))) > 0;) await new Promise(done => setTimeout(done, wait))
+  for (const l of [limit, pace]) { l.sent.push(Date.now()); l.sent = l.sent.slice(-200) }
   save(limitsPath, JSON.stringify(limits))
   return limit
 }
@@ -62,6 +66,7 @@ async function ask(kind, url, options) {
   if (response.status === 429) {
     console.error('trade limit', kind, response.headers.get('x-rate-limit-ip'), response.headers.get('x-rate-limit-ip-state'), response.headers.get('retry-after'))
     limit.until = Date.now() + (Number(response.headers.get('retry-after')) || 60) * 1000
+    if (!response.headers.get('x-rate-limit-rules')) limits.all.until = limit.until
     save(limitsPath, JSON.stringify(limits))
     throw Object.assign(new Error('limit'), { until: limit.until })
   }
@@ -103,7 +108,7 @@ export async function candidates(league, filters, status, mods, { light, must = 
   if (must.length) {
     const with_ = { type: 'and', filters: must.map(id => ({ id })) }
     found.push(await ask(with_, { price: 'desc' }))
-    if (found[0].total > 20) for (const m of useful.slice(0, light ? 1 : 3)) found.push(await ask(with_, { [`stat.${m.id}`]: 'desc' }))
+    if (found[0].total > 10) for (const m of useful.slice(0, light ? 1 : 3)) found.push(await ask(with_, { [`stat.${m.id}`]: 'desc' }))
   } else if (useful.length) {
     const some = (list, min) => ({ type: 'count', value: { min: Math.min(min, list.length) }, filters: list.map(m => ({ id: m.id, value: { min: Math.floor(m.gain / m.weight * 0.6 * 100) / 100 } })) })
     const top = useful.slice(0, WIDTH)
@@ -126,6 +131,8 @@ export async function candidates(league, filters, status, mods, { light, must = 
 
 const property = (item, name) => item.properties?.find(p => plain(p.name) === name)?.values[0]?.[0]
 
+const granted = item => (item.grantedSkills ?? []).map(s => `${plain(s.name)}: ${plain(s.values[0][0])}`)
+
 // The text PoB reads, from a listing of the site.
 export function itemText(item) {
   const lines = [`Rarity: ${item.rarity}`]
@@ -143,8 +150,9 @@ export function itemText(item) {
   if (level) lines.push(`LevelReq: ${level.values[0][0]}`)
   const text = mod => Object.entries(mod.flags ?? {}).filter(([, on]) => on).map(([flag]) => `{${flag}}`).join('') + plain(mod.description ?? mod)
   const { enchantMods = [], runeMods = [], implicitMods = [], explicitMods = [] } = item
-  lines.push(`Implicits: ${enchantMods.length + runeMods.length + implicitMods.length}`)
-  lines.push(...enchantMods.map(m => `{enchant}${text(m)}`), ...runeMods.map(m => `{enchant}{rune}${text(m)}`), ...implicitMods.map(text), ...explicitMods.map(text))
+  const skills = granted(item)
+  lines.push(`Implicits: ${enchantMods.length + runeMods.length + skills.length + implicitMods.length}`)
+  lines.push(...enchantMods.map(m => `{enchant}${text(m)}`), ...runeMods.map(m => `{enchant}{rune}${text(m)}`), ...skills, ...implicitMods.map(text), ...explicitMods.map(text))
   for (const [flag, line] of [['mirrored', 'Mirrored'], ['doubleCorrupted', 'Twice Corrupted'], ['corrupted', 'Corrupted'], ['sanctified', 'Sanctified']]) {
     if (item[flag] && !(flag === 'corrupted' && item.doubleCorrupted)) lines.push(line)
   }
@@ -157,10 +165,17 @@ export function offer({ id, listing, item }) {
     id, raw: itemText(item), name: item.name || item.typeLine, base: item.baseType, rarity: item.rarity.toUpperCase(), icon: item.icon, w: item.w, h: item.h,
     ilvl: item.ilvl, corrupted: item.corrupted, amount: price?.amount, currency: price?.currency, firm: price?.type === '~price',
     seller: account.name, online: !!account.online, instant: listing.method === 'psapi' || !!listing.fee, listed: listing.indexed, whisper: listing.whisper,
-    mods: ['enchantMods', 'runeMods', 'implicitMods', 'explicitMods'].flatMap(list => (item[list] ?? []).map(m => ({
+    mods: [...granted(item).map(text => ({ text, kind: 'implicit' })), ...['enchantMods', 'runeMods', 'implicitMods', 'explicitMods'].flatMap(list => (item[list] ?? []).map(m => ({
       text: plain(m.description ?? m), kind: list.replace('Mods', ''), tier: m.mods?.[0]?.tier, desecrated: m.flags?.desecrated, fractured: m.flags?.fractured,
-    }))),
+    })))],
   }
+}
+
+// What the cheapest piece with these modifiers costs, when there is none within the price.
+export async function cheapest(league, filters, status, must) {
+  const { trade_filters, ...rest } = filters
+  const found = await search(league, { query: { status: { option: status }, filters: rest, stats: [{ type: 'and', filters: must.map(id => ({ id })) }] }, sort: { price: 'asc' } })
+  return found.total ? (await offers(found.id, found.ids.slice(0, 1)))[0] : null
 }
 
 // A search that finds just this listing, to open it on the site.
@@ -180,8 +195,15 @@ export const shape = text => text.replace(/[+-]?\d+(?:\.\d+)?/g, '#').replace(/\
 const stats = () => cached(`${SITE}/api/trade2/data/stats`, {
   ttl: DAY,
   keep(raw) {
-    const out = {}
-    for (const { id, entries } of raw.result) for (const e of entries) (out[id] ??= {})[shape(plain(e.text))] ??= e.id
+    // The site keeps old modifiers with the words of the new ones: the one in use is also in the other groups.
+    const uses = {}
+    for (const { entries } of raw.result) for (const e of entries) uses[e.id.split('.')[1]] = (uses[e.id.split('.')[1]] ?? 0) + 1
+    const out = { words: {} }
+    for (const { id, entries } of raw.result) for (const e of entries) {
+      const text = shape(plain(e.text)), had = (out[id] ??= {})[text]
+      out.words[e.id] = text
+      if (!had || uses[e.id.split('.')[1]] > uses[had.split('.')[1]]) out[id][text] = e.id
+    }
     return out
   },
 })
@@ -192,10 +214,8 @@ export const currencyNames = names
 
 // The words of the site for the modifiers of a search, and a typical roll.
 export async function describeStats(mods) {
-  const all = await stats().catch(() => ({}))
-  const text = {}
-  for (const list of Object.values(all)) for (const [words, id] of Object.entries(list)) text[id] ??= words
-  return mods.map(m => ({ ...m, text: text[m.id] ?? m.id, typical: m.weight ? Math.round(m.gain / m.weight * 10) / 10 : null }))
+  const { words = {} } = await stats().catch(() => ({}))
+  return mods.map(m => ({ ...m, text: words[m.id] ?? m.id, typical: m.weight ? Math.round(m.gain / m.weight * 10) / 10 : null }))
 }
 
 const OPPOSITE = [['reduced', 'increased'], ['less', 'more']]

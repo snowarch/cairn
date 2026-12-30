@@ -238,7 +238,12 @@ export function createApp(emit = () => {}) {
       const worth = await trade.describeStats(mods)
       if (!here) return { link: whole, mods: worth }
       progress?.('searching')
-      const found = await trade.candidates(where, query.filters, status, worth, { light, must: await granting(slot) })
+      const must = await granting(slot)
+      const found = await trade.candidates(where, query.filters, status, worth, { light, must })
+      if (!found.length && must.length && price) {
+        const [from] = await priced(where, [await trade.cheapest(where, query.filters, status, must)].filter(Boolean))
+        return { link: whole, mods: worth, offers: [], from: from?.price }
+      }
       progress?.('rating')
       const verdicts = found.length ? await measure('rate', { items: found.map(o => o.raw), slot }) : []
       return { link: whole, mods: worth, offers: await priced(where, found.map((o, i) => ({ ...o, verdict: verdicts[i] || null })).filter(o => o.verdict)) }
@@ -276,6 +281,11 @@ export function createApp(emit = () => {}) {
       return { link: found.link, total: found.total, offers: await priced(where, await trade.offers(found.id, found.ids.slice(0, 10))) }
     },
     async uniqueLink({ name, base }) { return trade.link(await league(), trade.itemQuery({ rarity: 'UNIQUE', title: name, base })) },
+    // Where others play this class: the page is opened for the player, never read by the app.
+    async othersLink({ who }) {
+      const slug = (await league()).toLowerCase().replace(/^(hc|ssf) (.*)$/, '$2$1').replace(/[^a-z]/g, '')
+      return `https://poe.ninja/poe2/builds/${slug}?class=${encodeURIComponent(who)}`
+    },
     async offerLink({ offer }) { return trade.link(await league(), trade.exact(offer)) },
 
     // Another build, to see what separates it from this one and what each part of it would do here.

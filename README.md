@@ -29,7 +29,7 @@ npm start
 
 ## Bring your character
 
-- Paste a link from poe.ninja, maxroll, pobb.in, pob.codes or poe2db, a Path of Building code, or a `.build` file.
+- Paste a Path of Building code, a link from maxroll, pobb.in, pob.codes or poe2db, or open a `.build` file. poe.ninja [keeps its builds to its own site](https://poe.ninja/docs/api), so there copy the code of the character and paste it.
 - Open a build saved by Path of Building. When it is saved again, Cairn offers to update.
 - While you play, passives you take or refund are followed through the game's log. It can be turned off in Settings.
 

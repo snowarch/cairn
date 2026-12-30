@@ -32,7 +32,7 @@ function App() {
 }
 
 const isItem = text => /^(Item Class|Rarity): /.test(text.trim())
-const isBuild = text => /^(https?:\/\/)?(www\.)?(maxroll\.gg\/poe2\/pob|pob\.codes|pobb\.in|poe2?\.ninja\/(poe2\/)?pob|poe2db\.tw\/pob)\//.test(text.trim()) || /^pob2?:/.test(text) || /^eN[\w+/=-]{200,}$/.test(text.trim())
+const isBuild = text => /^(https?:\/\/)?(www\.)?(maxroll\.gg\/poe2\/pob|pob\.codes|pobb\.in|poe2?\.ninja|poe2db\.tw\/pob)\//.test(text.trim()) || /^pob2?:/.test(text) || /^eN[\w+/=-]{200,}$/.test(text.trim())
 const typing = () => ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)
 
 addEventListener('paste', e => {

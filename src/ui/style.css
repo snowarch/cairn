@@ -292,3 +292,4 @@ button.support:hover, button.lead:hover { color: var(--pale); background: var(--
 /* ---- session and start ---- */
 .figures { display: flex; flex-wrap: wrap; gap: 8px 46px; padding: 4px 0 10px; } .figures dt { color: var(--dim); } .figures dd { margin: 0; font-size: 28px; font-weight: 350; line-height: 1.2; color: var(--pale); } .figures dd.down { color: var(--bad); }
 .start { height: 100%; display: grid; place-content: center; justify-items: center; gap: 18px; text-align: center; } .start h1 { font-size: 54px; color: var(--gold); } .start .meter { width: 360px; } .start .choices { width: 620px; display: grid; gap: 22px; text-align: left; } .start .classes { grid-template-columns: repeat(4, 1fr); } .start footer { color: var(--faint); font-size: 12px; margin-top: 30px; }
+.choose { display: grid; gap: 14px; max-width: 720px; margin-top: 10px; } .choose > .button { justify-self: start; margin-top: 8px; }

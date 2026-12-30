@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { digest, DIVINE, EXALTED, CHAOS } from '../src/main/market.js'
-import { absorb, readLimits, findStat, itemText, itemQuery, shape } from '../src/main/trade.js'
+import { absorb, waitFor, readLimits, findStat, itemText, itemQuery, shape } from '../src/main/trade.js'
 import { decode, encode, siteUrl } from '../src/main/builds.js'
 import { parse, Session } from '../src/main/game.js'
 import { mix, readCopied } from '../src/main/app.js'
@@ -62,9 +62,9 @@ test('builds are read from codes, XML, plans and links', () => {
   assert.equal(decode('{"name":"x"}').file, '{"name":"x"}')
   assert.throws(() => decode('hello'))
   assert.equal(siteUrl('https://pobb.in/abc_-1'), 'https://pobb.in/pob/abc_-1')
-  assert.equal(siteUrl('https://poe.ninja/poe2/pob/1a2b'), 'https://poe.ninja/poe2/pob/raw/1a2b')
+  assert.equal(siteUrl('https://poe.ninja/poe2/pob/1a2b'), null)
   assert.equal(siteUrl('https://maxroll.gg/poe2/pob/xyz'), 'https://maxroll.gg/poe2/api/pob/xyz')
-  assert.equal(siteUrl('pob2://poeninja/1a2b'), 'https://poe.ninja/poe2/pob/raw/1a2b')
+  assert.equal(siteUrl('pob2://pobbin/1a2b'), 'https://pobb.in/pob/1a2b')
   assert.equal(siteUrl('https://example.com/a'), null)
 })
 
@@ -99,4 +99,16 @@ test('the log gives areas, time, deaths and passives', () => {
   assert.equal(view.areas.find(a => a.id === 'HideoutFelled').home, true)
   assert.deepEqual(parse(at('00:01', 'Successfully unallocated passive skill id: cold37, name: Echoing Frost')), { type: 'passive', id: 'cold37', on: false, at: +new Date(2026, 11, 30, 5, 0, 1) })
   assert.equal(parse('nothing'), null)
+})
+
+test('the trade site is asked at a pace, over any of its windows', () => {
+  const limit = { rules: [[2, 10], [3, 60]], sent: [0, 30e3, 35e3], until: 0 }
+  assert.equal(waitFor(limit, 36e3), 24500)
+  assert.ok(waitFor(limit, 61e3) <= 0)
+  assert.equal(waitFor({ rules: [], sent: [], until: 70e3 }, 61e3), 9e3)
+})
+
+test('a listing keeps the skills it grants', () => {
+  const raw = itemText({ rarity: 'Rare', name: 'Brood Bite', typeLine: 'Bone Wand', grantedSkills: [{ name: 'Grants Skill', values: [['Level 19 Bone Blast', 25]] }], explicitMods: [{ description: '+57 to maximum Mana' }] })
+  assert.match(raw, /Implicits: 1\nGrants Skill: Level 19 Bone Blast\n\+57 to maximum Mana/)
 })

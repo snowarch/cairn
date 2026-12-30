@@ -13,7 +13,7 @@ const Drawer = ({ title, side = 'right', width = 420, children }) => html`<div c
 
 /* ---- builds ---- */
 export async function openBuild(params, method = 'import') {
-  const build = await change(() => call(method, params).catch(error => { throw error.message === 'import' ? new Error(t('cantRead')) : error }))
+  const build = await change(() => call(method, params))
   if (build) { set({ builds: await call('builds'), panel: null, target: null, search: null }); if (['market', 'codex', 'session'].includes(state.page) || state.page === 'start') go('character') }
 }
 
