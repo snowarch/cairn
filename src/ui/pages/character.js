@@ -32,7 +32,7 @@ export function Character() {
     const weapon = i.slot.match(/^Weapon \d( Swap)?$/)
     return !weapon || !!weapon[1] === swap
   })
-  const chosen = items.find(i => i.slot === slot) ?? items.find(i => i.slot === 'Body Armour' && i.item) ?? items.find(i => i.item)
+  const chosen = items.find(i => i.slot === slot) ?? items.find(i => i.slot === 'Body Armour' && i.item) ?? items.find(i => i.item) ?? items[0]
   const jewels = items.filter(i => i.node && i.item)
   const pick = entry => set({ slot: entry.slot })
   return html`<div class="page split">
@@ -58,6 +58,7 @@ export function Worth({ onPick }) {
   if (!weights.data) return html`<${Busy} />`
   const items = Object.fromEntries(build.snapshot.items.map(i => [i.slot, i]))
   const ranked = weights.data.filter(w => items[w.slot]?.item).sort((a, b) => total(a) - total(b))
+  if (!ranked.length) return null
   return html`<section><${Heading}>${t('worth')}<//><div class="worth">${ranked.map(w => html`<button key=${w.slot} onClick=${() => onPick(items[w.slot])}>
     <span style=${{ color: `var(--${rarityOf(items[w.slot].item)})` }}>${items[w.slot].item.title ?? items[w.slot].item.name}</span>
     <span class="label">${gives(w.dmgPct)}<small> ${t('damage').toLowerCase()}</small></span><span class="label">${gives(w.ehpPct)}<small> ${t('life').toLowerCase()}</small></span></button>`)}</div></section>`

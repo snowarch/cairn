@@ -37,7 +37,7 @@ function Result({ target, tab, setTab }) {
   const sameTree = mine.class === theirs.class && mine.tree.version === theirs.tree.version
   return html`<div class="versus">
       <table><thead><tr><th></th><th class="num">${t('mine')}<small>${mine.ascendancy ?? mine.class} ${mine.level}</small></th><th class="num">${t('theirs')}<small>${theirs.ascendancy ?? theirs.class} ${theirs.level}${theirs.tree.latest ? '' : ` · ${theirs.tree.version.replace('_', '.')}`}</small></th></tr></thead>
-        <tbody><tr><td class="dim">${t('main')}</td>${[mine, theirs].map(s => html`<td class="num">${s.skill}<small>${t(s.stats.dps ? 'perSecond' : 'perHit')}</small></td>`)}</tr>${lines.map(([label, a, b]) => html`<tr><td class="dim">${label}</td><td class="num">${short(a)}</td><td class="num ${tone(b - a)}">${short(b)}</td></tr>`)}
+        <tbody><tr><td class="dim">${t('main')}</td>${[mine, theirs].map(s => html`<td class="num">${s.skill}<small>${t(s.stats.dps ? 'perSecond' : 'perHit')}</small></td>`)}</tr>${lines.map(([label, a, b]) => html`<tr><td class="dim">${label}</td><td class="num">${short(a)}</td><td class="num ${label === t('damage') && !mine.stats.dps !== !theirs.stats.dps ? '' : tone(b - a)}">${short(b)}</td></tr>`)}
           <tr><td class="dim">${t('resist')}</td>${[mine, theirs].map(s => html`<td class="num">${RESISTS.map((r, i) => html`${i > 0 && ' '}<span style=${{ color: `var(--${r.toLowerCase()})` }}>${n(s.stats[`${r}Resist`])}</span>`)}</td>`)}</tr></tbody></table>
       <section><${Heading}>${t('ifYouTake')}<//><div class="parts">
         ${parts.map(([part, label]) => {
