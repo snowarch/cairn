@@ -155,7 +155,7 @@ export function Plan({ look, stale, onPick, open, left, name }) {
     const lines = plan.steps.map((o, i) => `${i + 1}. ${title(o)} (${where(o)})${o.cost ? ` ${n(o.cost, 1)} ex` : ''}${o.buy?.length ? `: ${o.buy.map(b => `${b.count > 1 ? `${b.count} x ` : ''}${b.name}`).join(', ')}` : ''}`)
     call('copy', { text: lines.join('\n') }); say(t('copied'))
   }
-  const apply = () => change(async () => { const next = await call('adopt', { xml: plan.xml, parts: ['items', 'skills', 'tree'] }); return next }).then(() => set({ look: { ...state.look, applied: state.build.revision } }))
+  const apply = () => change(async () => { const next = await call('adopt', { xml: plan.xml, parts: ['items', 'skills', 'tree'] }); return next }).then(() => state.look && set({ look: { ...state.look, applied: state.build.revision } }))
   return html`<section class="plan ${(stale && !applied) || look.planning ? 'stale' : ''}">
     <header><h2>${name ?? t('plan')}</h2>
       <p class="sum"><b class=${tone(v.dmgPct ?? 0)}>${pct(v.dmgPct ?? 0, 0)}</b> ${t('damage').toLowerCase()} <b class=${tone(v.ehpPct ?? 0)}>${pct(v.ehpPct ?? 0, 0)}</b> ${t('life').toLowerCase()} <${Price} value=${plan.spent} /><${Breaks} verdict=${v} /></p>

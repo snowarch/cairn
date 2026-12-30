@@ -65,6 +65,7 @@ async function ready() {
   if (!boot.engine) return
   call('art').then(art => set({ art }), () => {})
   call('rates').then(rates => set({ rates }), () => {})
+  call('newer').then(release => set({ release }), () => {})
   call('session').then(session => set({ session }), () => {})
   const last = boot.builds.find(b => b.id === boot.settings.last) ?? boot.builds[0]
   if (last) await change(() => call('open', { id: last.id }))

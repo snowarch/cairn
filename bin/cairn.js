@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The same answers as the window, as JSON, for a terminal or an assistant.
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { createApp } from '../src/main/app.js'
@@ -40,18 +40,11 @@ function electron(...extra) {
   spawn(found, [root, ...extra], { detached: true, stdio: 'ignore' }).unref()
   return ''
 }
-// Under Wayland only the window in front may read the clipboard, so it is read here.
-function clipboard() {
-  for (const [command, ...args] of [['wl-paste', '--no-newline'], ['xclip', '-selection', 'clipboard', '-o']]) {
-    try { return execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }) } catch {}
-  }
-  return null
-}
 const ascending = (a, b) => (a.dmgPct ?? 0) + (a.ehpPct ?? 0) - (b.dmgPct ?? 0) - (b.ehpPct ?? 0)
 
 const commands = {
   open: () => electron(),
-  check() { const text = clipboard(); return electron(text === null ? '--check' : `--check=${Buffer.from(text).toString('base64')}`) },
+  check: () => electron('--check'),
   builds: () => api.builds(),
   async import() { const [text] = args; return (await api.import(existsSync(text) ? { path: resolve(text) } : { text })).snapshot.stats },
   async use() { return (await api.open({ id: args[0] })).snapshot.stats },

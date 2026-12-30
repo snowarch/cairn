@@ -1,14 +1,16 @@
 // The desktop window: serves the interface, the game's art from the local cache, and answers its calls.
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, session, shell } from 'electron'
+import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join, normalize } from 'node:path'
 import { copyFile, mkdir, rm } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { inData, readJson, save, sendWith, root } from './store.js'
 import { art, treeAsset } from './data.js'
 import { createApp } from './app.js'
 import { READER, SITE } from './crowd.js'
+import { newer, replace } from './release.js'
 
 app.setName('Cairn')
 app.setPath('userData', inData('window'))
@@ -23,10 +25,15 @@ const core = createApp((event, payload) => window?.webContents.send('event', eve
 // `cairn --check` shows the item in the clipboard; anything else that looks like a build is opened.
 function handleArguments(list) {
   const args = list.slice(app.isPackaged ? 1 : 2)
-  const check = args.find(a => a === '--check' || a.startsWith('--check='))
-  if (check) window.webContents.send('event', 'check', check === '--check' ? clipboard.readText() : Buffer.from(check.slice(8), 'base64').toString())
+  if (args.includes('--check')) window.webContents.send('event', 'check', copied())
   const target = args.find(a => /^pob2?:/.test(a) || /\.(build|xml)$/.test(a))
   if (target) window.webContents.send('event', 'open', target)
+}
+
+// Under Wayland only the window in front may read the clipboard, and this is asked for from the game.
+function copied() {
+  if (process.env.WAYLAND_DISPLAY) try { return execFileSync('wl-paste', ['--no-newline'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }) } catch {}
+  return clipboard.readText()
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -60,7 +67,7 @@ else {
     ipcMain.handle('call', async (event, id, method, params) => {
       if (!event.senderFrame?.url.startsWith('cairn://app/')) return
       try {
-        if (local[method]) return { result: await local[method](params ?? {}) }
+        if (local[method]) return { result: await local[method](params ?? {}, value => event.sender.send('progress', id, value)) }
         if (!Object.hasOwn(core.api, method)) throw new Error(`method ${method}`)
         return { result: await core.api[method](params ?? {}, value => event.sender.send('progress', id, value)) }
       } catch (error) {
@@ -72,7 +79,7 @@ else {
     const bounds = await readJson(inData('window.json'), { width: 1480, height: 920 })
     Menu.setApplicationMenu(null)
     window = new BrowserWindow({
-      ...bounds, minWidth: 1080, minHeight: 680, title: 'Cairn', backgroundColor: '#0b0a09', show: false, autoHideMenuBar: true, icon: join(root, 'assets/icon.png'),
+      ...bounds, minWidth: 1080, minHeight: 680, title: 'Cairn', backgroundColor: '#0b0a09', show: false, autoHideMenuBar: true, icon: png(512),
       webPreferences: { preload: join(root, 'src/main/preload.cjs'), sandbox: true },
     })
     window.once('ready-to-show', () => window.show())
@@ -105,6 +112,7 @@ function asBrowser() {
   })
 }
 
+const png = size => join(root, `assets/icons/${size}x${size}.png`)
 const open = url => { if (/^https:\/\//.test(url)) shell.openExternal(url) }
 // The entry in the programs menu, for whoever runs it without a package that brings one. Only when asked, and it leaves
 // nothing behind when taken off.
@@ -113,9 +121,11 @@ const entry = join(share, 'applications/cairn.desktop'), icon = join(share, 'ico
 const quoted = path => `"${path.replace(/[\\"`$]/g, '\\$&').replace(/%/g, '%%')}"`
 async function menu({ add } = {}) {
   if (process.platform !== 'linux') return null
+  // AppImageLauncher makes and keeps its own.
+  try { if (readdirSync(join(share, 'applications')).some(name => /^appimagekit_.*-Cairn\.desktop$/.test(name))) return null } catch {}
   if (add === true) {
     await mkdir(join(icon, '..'), { recursive: true })
-    await copyFile(join(root, 'assets/icon.png'), icon)
+    await copyFile(png(512), icon)
     const command = process.env.APPIMAGE ? [process.env.APPIMAGE] : /\.asar$/.test(root) ? [process.execPath] : [process.execPath, root]
     await save(entry, ['[Desktop Entry]', 'Type=Application', 'Name=Cairn', 'Comment=Companion for Path of Exile 2', 'Comment[es]=Compañero para Path of Exile 2', `Exec=${command.map(quoted).join(' ')}`, 'Icon=cairn', 'StartupWMClass=cairn', 'Categories=Game;', 'Terminal=false', ''].join('\n'))
   } else if (add === false) await Promise.all([entry, icon].map(path => rm(path, { force: true })))
@@ -126,7 +136,7 @@ let ninja
 async function crowd({ skill, show = true }) {
   const url = await core.api.crowdPage({ skill })
   if (!ninja || ninja.isDestroyed()) {
-    ninja = new BrowserWindow({ width: 1240, height: 860, title: 'poe.ninja', show, backgroundColor: '#0b0a09', autoHideMenuBar: true, icon: join(root, 'assets/icon.png'), webPreferences: { sandbox: true, session: session.fromPartition('poe.ninja') } })
+    ninja = new BrowserWindow({ width: 1240, height: 860, title: 'poe.ninja', show, backgroundColor: '#0b0a09', autoHideMenuBar: true, icon: png(512), webPreferences: { sandbox: true, session: session.fromPartition('poe.ninja') } })
     const { webContents: page } = ninja
     page.session.setPermissionRequestHandler((_, __, answer) => answer(false))
     page.setWindowOpenHandler(({ url }) => { open(url); return { action: 'deny' } })
@@ -144,8 +154,16 @@ async function crowd({ skill, show = true }) {
   } else if (show) ninja.show()
   await ninja.loadURL(url).catch(error => { if (error.code !== 'ERR_ABORTED') throw new Error('network') })
 }
+const image = process.env.APPIMAGE
 const local = {
-  menu, crowd,
+  menu, crowd, newer,
+  async renew(_, progress) {
+    const latest = await newer()
+    if (!image || !latest?.image) return open(latest?.page)
+    await replace(image, latest.image, progress)
+    return true
+  },
+  restart() { app.relaunch(image ? { execPath: image, args: [] } : undefined); app.quit() },
   openLink: ({ url }) => open(url),
   copy: ({ text }) => clipboard.writeText(text),
   paste: () => clipboard.readText(),

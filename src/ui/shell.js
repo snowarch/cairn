@@ -1,5 +1,5 @@
 // The frame around every screen: the bar on top and the character on the left.
-import { html, set, useStore, state, go, change, call, edit, n, short, pct, signed, tone, Coin, artUrl, useEffect, useState } from './core.js'
+import { html, set, useStore, state, go, change, call, edit, say, explain, n, short, pct, signed, tone, Coin, artUrl, useEffect, useState } from './core.js'
 import { GemArt } from './item.js'
 import { warning } from './pobwords.js'
 import { t } from './i18n.js'
@@ -14,6 +14,19 @@ const ICONS = {
   gear: 'M9 6a3 3 0 1 0 0 6a3 3 0 1 0 0-6M9 1.5v2.2M9 14.3v2.2M1.5 9h2.2M14.3 9h2.2M3.7 3.7l1.5 1.5M12.8 12.8l1.5 1.5M14.3 3.7l-1.5 1.5M5.2 12.8l-1.5 1.5', tag: 'M9.5 2H16v6.5L8.5 16L2 9.5zM12.5 5.5h.1',
 }
 
+// A newer Cairn: got with a click, and in use from the next start.
+export function Renew() {
+  const { release } = useStore()
+  const [step, setStep] = useState(null)
+  if (!release) return null
+  const get = async () => {
+    setStep(0)
+    try { setStep(await call('renew', {}, setStep) ? 'done' : null) } catch (error) { setStep(null); say(explain(error)) }
+  }
+  return step === 'done' ? html`<button class="button small" onClick=${() => call('restart')}>${t('restart')}</button>`
+    : html`<button class="button small" disabled=${step !== null} onClick=${get}>${step === null ? `${t('update')} ${release.version}` : `${step}%`}</button>`
+}
+
 export function Top() {
   const s = useStore()
   const { build, page, rates } = s
@@ -23,6 +36,7 @@ export function Top() {
     </button>
     <nav>${PAGES.map(id => html`<button class=${id === page ? 'on' : ''} disabled=${!build && NEEDS_BUILD.has(id)} onClick=${() => go(id)}>${t(id)}</button>`)}</nav>
     <div class="tools">
+      <${Renew} />
       ${build && html`
         <button class="icon-button" disabled=${!build.undo} title="Ctrl+Z" onClick=${() => change(() => call('travel', { to: 'undo' }))}><${Icon} d=${ICONS.undo} /></button>
         <button class="icon-button" disabled=${!build.redo} title="Ctrl+Shift+Z" onClick=${() => change(() => call('travel', { to: 'redo' }))}><${Icon} d=${ICONS.redo} /></button>`}

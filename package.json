@@ -18,16 +18,18 @@
     "electron-builder": "^26.0.0"
   },
   "license": "MIT",
+  "repository": "github:snowarch/cairn",
   "desktopName": "cairn.desktop",
   "private": true,
   "build": {
     "appId": "app.cairn.poe2",
     "publish": null,
-    "files": ["src", "engine", "assets/icon.png", "package.json", "LICENSE", "THIRD_PARTY.md"],
+    "files": ["src", "engine", "assets/icons/512x512.png", "package.json", "LICENSE", "THIRD_PARTY.md"],
     "asarUnpack": ["engine"],
     "extraResources": [{ "from": "vendor/luajit", "to": "luajit" }],
-    "linux": { "target": "AppImage", "category": "Game", "syncDesktopName": true, "icon": "assets/icon.png" },
-    "win": { "target": "nsis", "icon": "assets/icon.png" },
-    "mac": { "target": "dmg", "category": "public.app-category.games", "icon": "assets/icon.png" }
+    "toolsets": { "appimage": "1.0.3" },
+    "linux": { "target": "AppImage", "artifactName": "Cairn.AppImage", "category": "Game", "syncDesktopName": true, "icon": "assets/icons" },
+    "win": { "target": "nsis", "artifactName": "Cairn-Setup.exe", "icon": "assets/icon.ico" },
+    "mac": { "target": "dmg", "artifactName": "Cairn-${arch}.dmg", "category": "public.app-category.games", "icon": "assets/icon.png" }
   }
 }

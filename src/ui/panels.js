@@ -1,6 +1,7 @@
 // What opens over a screen: builds, the price of an item, combat conditions and settings.
 import { html, useStore, useLoad, useState, useEffect, useRef, state, set, call, engine, edit, change, say, explain, openLink, go, n, short, pct, tone, artUrl, Heading, Tabs, Busy, Failure, Later, Price, useKey } from './core.js'
 import { ItemCard, ItemArt, rarityOf } from './item.js'
+import { Renew } from './shell.js'
 import { slotName } from './pages/character.js'
 import { Changes } from './pages/tree.js'
 import { chooseLog } from './pages/session.js'
@@ -159,6 +160,7 @@ export function Settings() {
     <${Row} label=${t('pobFolder')}><button class="button small" onClick=${async () => { const path = await call('pick', { kind: 'folder' }); if (path) save({ pobDir: path }) }}>${settings.pobDir ? settings.pobDir.split(/[\\/]/).slice(-2).join('/') : t('choose')}</button><//>
     ${inMenu !== null && html`<${Row} label=${t('programsMenu')}><button class="button small" onClick=${async () => setInMenu(await call('menu', { add: !inMenu }))}>${inMenu ? t('remove') : t('add')}</button><//>`}
     <${Row} label=${`Path of Building ${state.engineVersion ?? ''}`}><button class="button small" disabled=${update === 'busy'} onClick=${async () => { setUpdate('busy'); try { const fresh = await call('update'); if (fresh) location.reload(); else setUpdate('done') } catch (error) { setUpdate(null); say(explain(error)) } }}>${update === 'busy' ? `${state.progress?.done ?? 0}/${state.progress?.total ?? 0}` : update === 'done' ? t('upToDate') : t('checkUpdate')}</button><//>
-    <footer class="about"><p>Cairn ${state.version}</p><p>${t('sources')}</p><p>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</p></footer>
+    <${Row} label=${`Cairn ${state.version}`}>${state.release ? html`<${Renew} />` : html`<button class="button small" onClick=${async () => { try { const release = await call('newer', { now: true }); set({ release }); if (!release) say(t('upToDate')) } catch (error) { say(explain(error)) } }}>${t('checkUpdate')}</button>`}<//>
+    <footer class="about"><p>${t('sources')}</p><p>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</p></footer>
   <//>`
 }
