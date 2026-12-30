@@ -185,8 +185,8 @@ function where(o) {
   return `${o.from}% → ${o.to}%`
 }
 const title = o => o.kind === 'quality' ? `${t('quality')} · ${slotName(o.slot)}` : o.kind === 'gemquality' ? `${t('quality')} · ${o.name}` : o.name
-const SIDE = { EnergyShield: 'es', Mana: 'mana', ManaRegenRecovery: 'manaRegen', EffectiveMovementSpeedMod: 'move' }
-export const Breaks = ({ verdict, turn, bring }) => html`${(verdict.sides ?? []).map(b => html`<small class="chip">${b.what === 'Chaos' ? `Chaos ${n(b.from)} → ${n(b.to)}` : `${t(SIDE[b.what])} ${pct(b.pct, 0)}`}</small>`)}${(verdict.breaks ?? []).map(b => html`<small class="chip down">${names[b.what]} ${b.missing ? `−${n(b.missing)}` : `${n(b.from)} → ${n(b.to)}`}</small>`)}${bring?.length > 0 && html`<small class="chip">${t('sameRunes')}</small>`}${turn && html`<small class="chip">${turn.count} ${t('passives').toLowerCase()} ${turn.from} → ${turn.to}</small>`}`
+const SIDE = { EnergyShield: 'es', Mana: 'mana', ManaRegenRecovery: 'manaRegen' }
+export const Breaks = ({ verdict, turn, bring }) => html`${(verdict.sides ?? []).map(b => html`<small class="chip">${b.what === 'Chaos' ? `Chaos ${n(b.from)} → ${n(b.to)}` : `${t(SIDE[b.what])} ${pct(b.pct, 0)}`}</small>`)}${(verdict.breaks ?? []).map(b => html`<small class="chip down">${b.what === 'Move' ? t('move') : names[b.what]} ${b.missing ? `−${n(b.missing)}` : `${n(b.from)} → ${n(b.to)}`}</small>`)}${bring?.length > 0 && html`<small class="chip">${t('sameRunes')}</small>`}${turn && html`<small class="chip">${turn.count} ${t('passives').toLowerCase()} ${turn.from} → ${turn.to}</small>`}`
 
 function Row({ idea: o, on, number, onClick }) {
   return html`<button class="offer ${on ? 'on' : ''} ${number ? 'numbered' : ''}" onClick=${onClick}>

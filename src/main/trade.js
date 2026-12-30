@@ -13,7 +13,7 @@ export const savedLink = (league, id) => `${SITE}/trade2/search/poe2/${encodeURI
 // round number. So it asks for the best rolls of the modifier that counts most here, then for several of those that count
 // at once, then for the next ones, for as long as few turn up or more is asked for (`depth`). What it finds
 // stays in `site`, also when it asks to wait: then the answer says until when.
-const HOLDS = { Fire: 'pseudo.pseudo_total_fire_resistance', Cold: 'pseudo.pseudo_total_cold_resistance', Lightning: 'pseudo.pseudo_total_lightning_resistance', Str: 'pseudo.pseudo_total_strength', Dex: 'pseudo.pseudo_total_dexterity', Int: 'pseudo.pseudo_total_intelligence', Spirit: 'explicit.stat_3981240776' }
+const HOLDS = { Fire: 'pseudo.pseudo_total_fire_resistance', Cold: 'pseudo.pseudo_total_cold_resistance', Lightning: 'pseudo.pseudo_total_lightning_resistance', Str: 'pseudo.pseudo_total_strength', Dex: 'pseudo.pseudo_total_dexterity', Int: 'pseudo.pseudo_total_intelligence', Spirit: 'explicit.stat_3981240776', Move: 'explicit.stat_2250533757' }
 const RARE = /^(Legacy of |#% increased bonuses gained from )/
 const ELEMENT = /to (all Elemental|Fire|Cold|Lightning|(Fire|Cold|Lightning) and \w+) Resistances?$/
 const ATTRIBUTE = /to (all Attributes|(Strength|Dexterity|Intelligence)( and \w+)?)$/

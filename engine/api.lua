@@ -892,7 +892,8 @@ local function commit(c)
 	rebuild()
 end
 
--- What stops working: a resistance under its maximum, attributes a piece asks for, more spirit reserved than there is.
+-- What nobody wants to give up: a resistance at its maximum, the attributes a piece asks for, spirit for what is
+-- reserved, and the speed of the boots.
 local ELEMENTS, ATTRIBUTES = { "Fire", "Cold", "Lightning" }, { "Str", "Dex", "Int" }
 local function breaks(base, out)
 	local list = array {}
@@ -906,6 +907,8 @@ local function breaks(base, out)
 	end
 	local spirit = out.SpiritUnreserved or 0
 	if spirit < 0 and spirit < (base.SpiritUnreserved or 0) then insert(list, { what = "Spirit", missing = num(-spirit) }) end
+	local was, is = base.EffectiveMovementSpeedMod or 1, out.EffectiveMovementSpeedMod or 1
+	if is < was - 0.045 then insert(list, { what = "Move", from = num((was - 1) * 100), to = num((is - 1) * 100) }) end
 	return list
 end
 -- What it takes away without breaking anything, when it is a good part of what there was.
@@ -913,7 +916,7 @@ local function sides(base, out)
 	local list = array {}
 	local from, to = base.ChaosResist or 0, out.ChaosResist or 0
 	if to <= from - 5 then insert(list, { what = "Chaos", from = num(from), to = num(to) }) end
-	for _, k in ipairs({ "EnergyShield", "Mana", "ManaRegenRecovery", "EffectiveMovementSpeedMod" }) do
+	for _, k in ipairs({ "EnergyShield", "Mana", "ManaRegenRecovery" }) do
 		local was, is = base[k] or 0, out[k] or 0
 		if was > 0 and is < was * 0.9 and (k ~= "EnergyShield" or was > 300) then insert(list, { what = k, pct = num((is / was - 1) * 100) }) end
 	end
