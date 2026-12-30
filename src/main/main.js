@@ -1,0 +1,94 @@
+// The desktop window: serves the interface, the game's art from the local cache, and answers its calls.
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, shell } from 'electron'
+import { join, normalize } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { inData, readJson, save, root } from './store.js'
+import { art, treeAsset } from './data.js'
+import { createApp } from './app.js'
+
+app.setName('Cairn')
+app.setPath('userData', inData('window'))
+protocol.registerSchemesAsPrivileged([{ scheme: 'cairn', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
+
+const uiDir = join(root, 'src/ui')
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' cairn:; img-src 'self' cairn: https://web.poecdn.com"
+let window
+
+const core = createApp((event, payload) => window?.webContents.send('event', event, payload))
+
+// `cairn --check` shows the item in the clipboard; anything else that looks like a build is opened.
+function handleArguments(list) {
+  const args = list.slice(app.isPackaged ? 1 : 2)
+  if (args.includes('--check')) window.webContents.send('event', 'check', clipboard.readText())
+  const target = args.find(a => /^pob2?:/.test(a) || /\.(build|xml)$/.test(a))
+  if (target) window.webContents.send('event', 'open', target)
+}
+
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', (_, args) => {
+    if (window.isMinimized()) window.restore()
+    window.focus()
+    handleArguments(args)
+  })
+
+  app.whenReady().then(async () => {
+    protocol.handle('cairn', async request => {
+      const { host, pathname } = new URL(request.url)
+      const path = decodeURIComponent(pathname).slice(1)
+      try {
+        if (host === 'art' || host === 'tree') {
+          if (path.includes('..')) return new Response(null, { status: 400 })
+          const body = await (host === 'art' ? art(path) : treeAsset(path))
+          return new Response(body, { headers: { 'Content-Type': path.endsWith('.json') ? 'application/json' : 'image/webp', 'Cache-Control': 'max-age=31536000', 'Access-Control-Allow-Origin': 'cairn://app' } })
+        }
+        const file = normalize(join(uiDir, path || 'index.html'))
+        if (!file.startsWith(uiDir)) return new Response(null, { status: 400 })
+        const response = await net.fetch(pathToFileURL(file).toString())
+        const headers = new Headers(response.headers)
+        headers.set('Content-Security-Policy', CSP)
+        return new Response(response.body, { status: response.status, headers })
+      } catch { return new Response(null, { status: 404 }) }
+    })
+
+    ipcMain.handle('call', async (event, id, method, params) => {
+      if (!event.senderFrame?.url.startsWith('cairn://app/')) return
+      try {
+        if (local[method]) return { result: await local[method](params ?? {}) }
+        if (!Object.hasOwn(core.api, method)) throw new Error(`method ${method}`)
+        return { result: await core.api[method](params ?? {}, value => event.sender.send('progress', id, value)) }
+      } catch (error) {
+        console.error(method, error)
+        return { error: error.message, until: error.until }
+      }
+    })
+
+    const bounds = await readJson(inData('window.json'), { width: 1480, height: 920 })
+    Menu.setApplicationMenu(null)
+    window = new BrowserWindow({
+      ...bounds, minWidth: 1080, minHeight: 680, title: 'Cairn', backgroundColor: '#0b0a09', show: false, autoHideMenuBar: true, icon: join(root, 'assets/icon.png'),
+      webPreferences: { preload: join(root, 'src/main/preload.cjs'), sandbox: true },
+    })
+    window.once('ready-to-show', () => window.show())
+    window.on('close', () => { if (!window.isMaximized()) save(inData('window.json'), JSON.stringify(window.getBounds())) })
+    window.webContents.setWindowOpenHandler(({ url }) => { open(url); return { action: 'deny' } })
+    window.webContents.on('will-navigate', (event, url) => { if (!url.startsWith('cairn://app/')) event.preventDefault() })
+    window.webContents.once('did-finish-load', () => handleArguments(process.argv))
+    if (process.env.CAIRN_DEBUG) window.webContents.openDevTools({ mode: 'detach' })
+    await window.loadURL('cairn://app/index.html')
+  })
+  app.on('window-all-closed', () => app.quit())
+  app.on('quit', () => core.stop())
+}
+
+const open = url => { if (/^https:\/\//.test(url)) shell.openExternal(url) }
+const local = {
+  openLink: ({ url }) => open(url),
+  copy: ({ text }) => clipboard.writeText(text),
+  paste: () => clipboard.readText(),
+  async pick({ kind }) {
+    const filters = { build: [{ name: 'Build', extensions: ['build', 'xml', 'txt'] }], log: [{ name: 'Client.txt', extensions: ['txt'] }] }[kind]
+    const { filePaths } = await dialog.showOpenDialog(window, { properties: [kind === 'folder' ? 'openDirectory' : 'openFile'], filters })
+    return filePaths[0] ?? null
+  },
+}

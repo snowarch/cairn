@@ -1,0 +1,13 @@
+{
+  "name": "cairn",
+  "version": "0.1.0",
+  "description": "Companion for Path of Exile 2: your build, what to buy next and what it costs.",
+  "type": "module",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "license": "MIT",
+  "private": true
+}
