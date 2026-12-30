@@ -35,9 +35,11 @@ export async function gather(site, league, { filters, status, mods, must = [], n
   })
   const best = m => () => ({ stats: [{ type: 'and', filters: [...base, least(m, 0.4)] }], sort: { [`stat.${m.id}`]: 'desc' } })
   // Pieces that hold resistances have room for less.
-  const several = [some(Math.min(strong.length, held.length > 2 || must.length ? 1 : held.length ? 2 : 3), 0.55)]
+  const many = Math.min(strong.length, held.length > 2 ? 1 : held.length ? 2 : 3)
+  const several = [some(many, 0.55), ...(many > 1 ? [some(1, 0.55)] : [])]
+  const plain = () => ({ stats: [{ type: 'and', filters: base }], sort: { price: 'desc' } })
   const rolls = strong.filter(m => !scarce.has(`${kind} ${m.id}`)).slice(0, 6).map(m => Object.assign(best(m), { of: `${kind} ${m.id}` }))
-  const ways = !strong.length ? [() => ({ stats: [{ type: 'and', filters: base }], sort: { price: 'desc' } })] : [...rolls.slice(0, 1), ...several, ...rolls.slice(1)]
+  const ways = !strong.length ? [plain] : must.length ? [plain, ...rolls] : [...rolls.slice(0, 1), ...several, ...rolls.slice(1)]
   let first, seen = 0
   const look = async way => {
     let found
@@ -58,7 +60,10 @@ export async function gather(site, league, { filters, status, mods, must = [], n
     let done = 0, tries = 0
     for (const way of ways) {
       if ((done >= depth && seen >= 10) || tries >= depth + 2) break
+      // The second wording is for when the first asked too much.
+      if (way === several[1] && seen) continue
       if (await look(way)) done++
+      else if (way === plain) break
       tries++
     }
     return { link: first.link, more: !light && depth < ways.length }

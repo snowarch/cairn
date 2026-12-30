@@ -1230,7 +1230,8 @@ function api.combine(p, id)
 						local ok, v = pcall(weigh, undo and b.calcsTab:GetMiscCalculator() or calc, base, c)
 						if undo then undo(); calc = b.calcsTab:GetMiscCalculator() end
 						local s = ok and not v.lost and worth(v) or 0
-						if s < 0.3 then skip[i] = true
+						-- What takes a good part of the money has to give a good part of the gain.
+						if s < 0.3 or s < 8 * c.cost / p.budget then skip[i] = true
 						elseif #v.breaks > 0 then broken[i] = s
 						else
 							broken[i] = nil
