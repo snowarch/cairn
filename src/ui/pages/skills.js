@@ -15,7 +15,7 @@ export function Skills() {
   const current = chosen && groups.find(g => g.index === chosen.group) ? chosen : { group: (groups.find(g => g.main) ?? groups[0])?.index, position: null }
   const group = groups.find(g => g.index === current.group)
   const addSkill = () => set({ panel: 'search', pick: { kinds: ['gem'], onPick: gem => edit('gem', { op: 'group', gemId: gem.gemId }) } })
-  return html`<div class="page split">
+  return html`<div class="page split skills">
     <div>
       <${Heading} side=${html`<button class="button small" onClick=${addSkill}>${t('addSkill')}</button>`}>${t('skills')}<//>
       <div class="groups">${groups.map(g => html`<${Group} key=${g.index} g=${g} result=${byGroup[g.index]} current=${current} choose=${choose} />`)}</div>

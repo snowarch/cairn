@@ -64,6 +64,8 @@ export async function artIndex() {
   const [items, uniques, gems] = await Promise.all([itemArt(), uniqueArt(), gemArt()])
   const bases = {}
   for (const [, [name, path, w, h]] of Object.entries(items)) bases[name] ??= [path, w, h]
+  // Some lineage supports have no icon of their own, only the gem as it lies in the inventory.
+  for (const [id, path] of Object.entries(gems)) if (/\/$|\/Blank\w+Support/.test(path) && items[id]) gems[id] = items[id][1]
   return { bases, uniques, gems }
 }
 

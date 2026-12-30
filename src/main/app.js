@@ -87,6 +87,7 @@ export function createApp(emit = () => {}) {
   /* ------------------------------------------------------------------ log */
 
   const session = new game.Session()
+  let reading = false
   let passives = []
   const log = new game.Log(async (events, first) => {
     for (const e of events) session.add(e)
@@ -119,7 +120,7 @@ export function createApp(emit = () => {}) {
     async boot() {
       const engine = await installedVersion()
       const found = game.find()
-      if (found.log) log.start(found.log).catch(() => {})
+      if (found.log && !reading) { reading = true; log.start(found.log).catch(() => {}) }
       return { version, engine, settings: getSettings(), builds: await builds.list(), game: found }
     },
     async update() { return update((done, total) => emit('update', { done, total })) },
